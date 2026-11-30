@@ -1,0 +1,39 @@
+# dependencies and builds
+node_modules/
+dist/
+dist-single/
+
+# Cloudflare Worker (worker/): local state and secrets
+.wrangler/
+.dev.vars*
+
+# local HTTPS certificates (dev:phone / any self-signed cert)
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+.cert/
+certs/
+
+# environment / editor / OS
+.env
+.env.*
+*.log
+__pycache__/
+.DS_Store
+Thumbs.db
+
+# derived data / downloads of the font tools (never committed)
+tools/fonts/.cache/
+
+# Working notes: they stay on this computer. Kept: the READMEs and the third-party licences
+# (their texts have to travel with the code).
+*.md
+!/README.md
+!/worker/README.md
+!/THIRD-PARTY.md
+
+# Private documentation: plans, working routes, audit and internal references (any file type)
+/docs/private/
