@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+  </head>
+  
+  <link rel="stylesheet" href="/static/gifsearch/stylesheet.css">
+  <link rel="shortcut icon" type="image/png" href="/static/gifsearch/favicon.ico"/>
+  <title>GifCities</title>
+  
+  <body>
+    <div id="header">
+      <div class="ialogo">
+        <a href="https://archive.org">
+          <img src="/static/gifsearch/ia-logo.svg">
+        </a>
+      </div>
+      <span>
+        <a href="/">Home</a>
+      </span>
+      <span>
+        <a href="/about">About</a>
+      </span>
+      <span>
+        <a href="/special-search">Special Search</a>
+      </span>
+      <span>
+        <a href="/gram">Send a GifGram</a>
+      </span>
+      <span>
+        <a href="https://archive.org/donate">Donate</a>
+      </span>
+    </div>
+    <div id="content">
+      
+<form action="/search" method="get">
+  <p>
+  <input name="q" type="search"  value="skull">
+  <button></button>
+  </p>
+  <input name="offset" type="hidden" value="0">
+  <input name="page_size" type="hidden" value="200">
+</form>
+<script src="/static/gifsearch/packery.pkgd.min.js"></script>
+
+<div id="results" class="nojs">
+  
+  
+  <div class="result">
+    
+    <!-- <a href="/detail/22RGMIHEGYIFWX5VRDCJGWAQXRIE7LBT"> -->
+    <a href="https://web.archive.org/web/20091027043242/http://br.geocities.com/FFTONLINE2001/caveiras.html" target="_blank">
+      <img width="130" height="130" src="https://blob.gifcities.org/gifcities/22RGMIHEGYIFWX5VRDCJGWAQXRIE7LBT.gif">
+    </a>
+    
+  </div>
+  
+  <div class="result">
+    
+    <!-- <a href="/detail/24F2UTT24EJX43J6M3SVBMPDWTM6KLXM"> -->
+    <a href="https://web.archive.org/web/20090727033944/http://br.geocities.com/rikimurajr/humort.html" target="_blank">
+      <img width="300" height="300" src="https://blob.gifcities.org/gifcities/24F2UTT24EJX43J6M3SVBMPDWTM6KLXM.gif">
+    </a>
+    
+  </div>
+  
+  <div class="result">
+    
+    <!-- <a href="/detail/25JW5T7QM555SEPUYMCA3G43GSJCFV5X"> -->
+    <a href="https://web.archive.org/web/20000828134344/http://www.geocities.com:80/Heartland/Flats/9071/37.gif" target="_blank">
+      <img width="100" height="100" src="https://blob.gifcities.org/gifcities/25JW5T7QM555SEPUYMCA3G43GSJCFV5X.gif">
+    </a>
+    
+  </div>
+  
+  <div class="result">
+    
+    <!-- <a href="/detail/ZZDIC5XCVUJN764U2CAGWANF4O5S3I3T"> -->
+    <a href="https://web.archive.org/web/20091022034643/http://geocities.com/hungarianchick00/IconsGraffix.html" target="_blank">
+      <img width="50" height="50" src="https://blob.gifcities.org/gifcities/ZZDIC5XCVUJN764U2CAGWANF4O5S3I3T.gif">
+    </a>
+    
+  </div>
+  
+  
+</div>
+
+<script>
+const el = document.querySelector('#results');
+el.classList.remove("nojs");
+const pckry = new Packery(el, {
+  itemSelector: '.result',
+  gutter: 10
+});
+</script>
+
+
+<div id="pagination">
+  
+  <a href="/search?q=skull&amp;offset=0&amp;page_size=200">
+    <img src="/static/gifsearch/arrowleft.gif" alt="previous page">
+  </a>
+  
+
+  <span>on page 2 of 7</span>
+
+  
+  <a href="/search?q=skull&amp;offset=400&amp;page_size=200">
+    <img src="/static/gifsearch/arrowright.gif" alt="next page">
+  </a>
+  
+</div>
+
+
+
+    </div>
+    <script data-goatcounter="https://gifcities.org/_gc/count"
+      async src="//gifcities.org/_gc/count.js"></script>
+  </body>
+</html>

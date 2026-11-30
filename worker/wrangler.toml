@@ -1,0 +1,16 @@
+# Cloudflare Worker of the GIF search (see README.md here). Independent of ../wrangler.toml,
+# which configures Cloudflare Pages.
+name = "circuitek-gifs"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Results cache and the 10-minute pause. The Cache API has no effect on *.workers.dev, so KV does
+# the job there. Without an id, `wrangler deploy` creates the namespace the first time.
+[[kv_namespaces]]
+binding = "GIF_CACHE"
+
+[vars]
+# Where circuitek is published (scheme + host, no path), separated by commas.
+ALLOWED_ORIGINS = "https://verdux0.github.io"
+USER_AGENT = "circuitek-gif-search/1.0"
