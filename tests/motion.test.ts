@@ -155,7 +155,7 @@ describe('schema v2: motion in the state and in presets', () => {
     const style = defaultStyle();
     style.dropShadow.on = true;
     expect(parsePresetFile(JSON.stringify(toPresetFile('x', s, style))).style).toEqual(style);
-    const old = JSON.stringify({ app: 'glitch-editor', version: 1, name: 'viejo', state: { v: 1, seed: 3, effect: 20, filter: 20, cables: [], stages: {} } });
+    const old = JSON.stringify({ app: 'circuitek', version: 1, name: 'viejo', state: { v: 1, seed: 3, effect: 20, filter: 20, cables: [], stages: {} } });
     expect(parsePresetFile(old).state.motion).toEqual(defaultMotion());
   });
 });

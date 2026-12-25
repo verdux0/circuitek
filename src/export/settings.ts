@@ -123,11 +123,13 @@ export interface NameContext {
   height: number;
 }
 
+/** File name used when nothing better is known. */
+const DEFAULT_NAME = 'circuitek';
 const pad = (n: number, w = 2): string => String(n).padStart(w, '0');
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 
 /** Makes a string safe as a file name on Windows, macOS and Linux (no extension handling). */
-export function safeFileName(s: string, fallback = 'glitch'): string {
+export function safeFileName(s: string, fallback = DEFAULT_NAME): string {
   let out = s
     .normalize('NFC')
     // eslint-disable-next-line no-control-regex
@@ -147,7 +149,7 @@ export function safeFileName(s: string, fallback = 'glitch'): string {
 export function renderFileName(template: string, ctx: NameContext, ext: string): string {
   const d = ctx.date;
   const vals: Record<string, string> = {
-    nombre: ctx.name || 'glitch',
+    nombre: ctx.name || DEFAULT_NAME,
     seed: String(ctx.seed >>> 0),
     fecha: `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`,
     hora: `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`,
@@ -158,7 +160,7 @@ export function renderFileName(template: string, ctx: NameContext, ext: string):
   const filled = template.replace(/\{(\w+)\}/g, (m, k: string) => vals[k.toLowerCase()] ?? m);
   let base = safeFileName(filled);
   // The user may have typed the extension: do not double it.
-  if (base.toLowerCase().endsWith(`.${ext}`)) base = base.slice(0, -ext.length - 1) || 'glitch';
+  if (base.toLowerCase().endsWith(`.${ext}`)) base = base.slice(0, -ext.length - 1) || DEFAULT_NAME;
   return `${base}.${ext}`;
 }
 

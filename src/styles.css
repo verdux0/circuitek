@@ -88,13 +88,8 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .motion-box:not([hidden]) + .panel-empty { display: none; }
 .canvas-area { min-width: 0; min-height: 0; display: grid; background: var(--c-sunken); }
 
-/* ======================= logo ======================= */
-.logo { margin: 0; display: flex; align-items: center; gap: var(--sp-3); flex: none; }
-.logo-word {
-  position: relative; font: 800 var(--fs-xl) / 1 var(--font); letter-spacing: 0.04em; color: var(--c-text);
-  text-shadow: calc(-1 * var(--sp-1) / 2) 0 var(--logo-r), calc(var(--sp-1) / 2) 0 var(--logo-b);
-}
-.logo-sub { display: none; }
+/* ======================= app name ======================= */
+.logo { margin: 0; flex: none; font: 800 var(--fs-xl) / 1 var(--font); }
 
 /* ======================= menu bar and dropdown menus ======================= */
 .menus { display: flex; align-items: stretch; height: 100%; }

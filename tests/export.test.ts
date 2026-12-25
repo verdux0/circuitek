@@ -24,7 +24,7 @@ describe('file name template', () => {
     expect(safeFileName('  ..hola.. ')).toBe('hola');
     expect(safeFileName('CON')).toBe('_CON');
     expect(safeFileName('nul.txt')).toBe('_nul.txt');
-    expect(safeFileName('')).toBe('glitch');
+    expect(safeFileName('')).toBe('circuitek');
     expect(safeFileName('x'.repeat(300)).length).toBe(120);
     expect(renderFileName('{nombre}', { ...ctx, name: 'a/b' }, 'png')).toBe('a_b.png');
   });

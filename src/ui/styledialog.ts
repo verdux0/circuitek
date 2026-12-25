@@ -90,7 +90,7 @@ export class StyleDialog {
         this.host.finish(this.id, committed, before);
       },
     });
-    // The title is set as text: the layer name may come from a file name or a .glitch file.
+    // The title is set as text: the layer name may come from a file name or a project file.
     const h2 = this.win.el.querySelector('h2');
     if (h2) h2.textContent = `Estilo de capa · ${l.name}`;
     body.querySelector('.st-ok')!.addEventListener('click', () => {

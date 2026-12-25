@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cloneDoc, emptyDoc, fxTargetId, makeLayer, pasteLayer, PASTE_OFFSET, sanitizeDoc, type DocState, type Layer } from '../src/doc';
 import { defaultState } from '../src/model';
-import { dataUrlToBlob, docImageKeys, parseProjectFile, PROJECT_FILE_FORMAT, sanitizeRecord } from '../src/projects';
+import { dataUrlToBlob, docImageKeys, parseProjectFile, PROJECT_ACCEPT, PROJECT_EXT, PROJECT_FILE_FORMAT, sanitizeRecord } from '../src/projects';
 import { DEFAULT_TEXT } from '../src/text';
 
 function sampleDoc(): DocState {
@@ -93,7 +93,7 @@ describe('projects', () => {
     d.layers.push({ ...cloneDoc(d).layers[0], id: 'dup' });
     expect(docImageKeys(d).sort()).toEqual(['B1', 'B2']);
   });
-  it('reads a .glitch file with its images', async () => {
+  it('reads an exported project file with its images', async () => {
     const d = sampleDoc();
     const png = 'data:image/png;base64,' + btoa(String.fromCharCode(137, 80, 78, 71));
     const file = { format: PROJECT_FILE_FORMAT, v: 1, project: { id: 'P9', name: 'f', doc: d, fonts: [] }, images: { B1: png, B2: png }, fonts: {} };
@@ -103,12 +103,16 @@ describe('projects', () => {
     expect(new Uint8Array(await images.get('B1')!.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
     expect(images.get('B1')!.type).toBe('image/png');
   });
-  it('refuses a .glitch file with missing images or the wrong format', async () => {
+  it('refuses a project file with missing images or the wrong format', async () => {
     const d = sampleDoc();
     await expect(parseProjectFile('nope')).rejects.toThrow();
     await expect(parseProjectFile(JSON.stringify({ format: 'otro' }))).rejects.toThrow();
     const file = { format: PROJECT_FILE_FORMAT, v: 1, project: { id: 'P9', name: 'f', doc: d, fonts: [] }, images: { B1: 'data:image/png;base64,AA' } };
     await expect(parseProjectFile(JSON.stringify(file))).rejects.toThrow(/imágenes/);
+  });
+  it('exports .tek and still opens the old .glitch files', () => {
+    expect(PROJECT_EXT).toBe('.tek');
+    expect(PROJECT_ACCEPT.split(',')).toEqual(['.tek', '.glitch', 'application/json']);
   });
   it('decodes data URLs', async () => {
     const b = dataUrlToBlob('data:text/plain,hola%20mundo');

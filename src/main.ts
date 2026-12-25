@@ -1,4 +1,3 @@
-import './legacy';
 import './theme.css';
 import './styles.css';
 import './fonts';
@@ -13,7 +12,7 @@ import { StagesPanel } from './ui/stages';
 import { makeSampleImage } from './sample';
 import { SESSION_VERSION, Session } from './session';
 import { clampSize, cloneDoc, cloneLayer, emptyDoc, fxTargetId, sanitizeDoc, flipLayer, getLayer, makeLayer, newId, pasteLayer, resizeDoc, rotateLayer, textLayerName, type BitmapSource, type DocState, type Layer } from './doc';
-import { PROJECT_VERSION, ProjectStore, buildProjectFile, parseProjectFile, type ProjectMeta, type ProjectRecord } from './projects';
+import { PROJECT_ACCEPT, PROJECT_EXT, PROJECT_VERSION, ProjectStore, buildProjectFile, parseProjectFile, type ProjectMeta, type ProjectRecord } from './projects';
 import { ContextMenu, type MenuEntry } from './ui/contextmenu';
 import { ico } from './ui/icons';
 import { BUNDLED_FONTS, DEFAULT_TEXT, SYSTEM_FONTS, cssFont, ensureFont, loadFontFile, measureText, queryLocalFamilies, rasterText, rasterTextAt, textWeight, type TextProps } from './text';
@@ -1243,7 +1242,7 @@ function renderProjects(): void {
       </div>
       <div class="pcard-acts">
         <button data-png aria-label="Descargar PNG de ${escapeHtml(p.name)}" title="Descargar PNG a resolución completa">${ico('download')}</button>
-        <button data-export aria-label="Exportar archivo de ${escapeHtml(p.name)}" title="Exportar archivo .glitch (proyecto completo)">${ico('file-down')}</button>
+        <button data-export aria-label="Exportar archivo de ${escapeHtml(p.name)}" title="Exportar archivo .tek (proyecto completo)">${ico('file-down')}</button>
         <button data-del class="danger" aria-label="Eliminar ${escapeHtml(p.name)}" title="Eliminar proyecto">${ico('trash')}</button>
       </div>
     </article>`,
@@ -1342,7 +1341,7 @@ async function exportProjectPng(id: string): Promise<void> {
   await exportImage('image/png', d);
 }
 /**
- * Archivo → Exportar como ▸ Proyecto: the open document as a `.glitch` file, straight to disk
+ * Archivo → Exportar como ▸ Proyecto: the open document as a `.tek` file, straight to disk
  * (download or the browser's save location). Like a saved project, video / GIF layers keep
  * their current frame. Nothing is written to the browser's database.
  */
@@ -1365,7 +1364,7 @@ async function exportCurrentProject(): Promise<void> {
       fonts: docFonts(snapshot),
     };
     const blob = await buildProjectFile(rec, (k) => blobSources.get(k), (f) => fontBlobs.get(f));
-    download(blob, `${name.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'proyecto'}.glitch`);
+    download(blob, `${name.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'proyecto'}${PROJECT_EXT}`);
     toast(`Proyecto «${name}» exportado · ${(blob.size / 1e6).toFixed(1)} MB (ábrelo con Archivo → Abrir)`);
   } catch (err) {
     toast(`No se pudo exportar el proyecto: ${(err as Error).message}`);
@@ -1375,7 +1374,7 @@ async function exportProjectFile(id: string): Promise<void> {
   try {
     const blob = await projects.exportFile(id);
     const name = projectList.find((p) => p.id === id)?.name ?? 'proyecto';
-    download(blob, `${name.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'proyecto'}.glitch`);
+    download(blob, `${name.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'proyecto'}${PROJECT_EXT}`);
     toast('Proyecto exportado (ábrelo luego con el botón de abrir archivo)');
   } catch (err) {
     toast(`No se pudo exportar: ${(err as Error).message}`);
@@ -1391,7 +1390,7 @@ function download(blob: Blob, name: string): void {
 
 const projectFile = document.createElement('input');
 projectFile.type = 'file';
-projectFile.accept = '.glitch,application/json';
+projectFile.accept = PROJECT_ACCEPT;
 projectFile.hidden = true;
 document.body.append(projectFile);
 projectFile.addEventListener('change', async () => {
@@ -1423,7 +1422,7 @@ async function exportImage(type: 'image/png' | 'image/jpeg', d: DocState = doc):
   prog.hidden = false;
   try {
     const { blob, w, h } = await engine.exportFull(d, null, type, (m) => (msg.textContent = `Renderizando · ${m}…`));
-    download(blob, `glitch-${Date.now().toString(36)}.${type === 'image/png' ? 'png' : 'jpg'}`);
+    download(blob, `circuitek-${Date.now().toString(36)}.${type === 'image/png' ? 'png' : 'jpg'}`);
     toast(`Exportado ${w}×${h} · ${(blob.size / 1e6).toFixed(1)} MB`);
   } catch (err) {
     toast(`Error al exportar: ${(err as Error).message}`);
@@ -1434,7 +1433,7 @@ async function exportImage(type: 'image/png' | 'image/jpeg', d: DocState = doc):
 
 /* ------------------------------ presets file ------------------------------ */
 $('btn-preset-save').addEventListener('click', () => {
-  const name = `glitch-${cur().seed}`;
+  const name = `circuitek-${cur().seed}`;
   const style = fxLayer()?.style;
   const blob = new Blob([JSON.stringify(toPresetFile(name, cur(), style && addedEffects(style).length ? style : undefined), null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -2107,7 +2106,7 @@ const exportUi = new ExportUI(
       return b instanceof Blob ? b : undefined;
     },
     doc: () => doc,
-    docName: () => project?.name ?? doc.layers.find((l) => !l.text)?.name ?? 'glitch',
+    docName: () => project?.name ?? doc.layers.find((l) => !l.text)?.name ?? 'circuitek',
     seed: () => cur().seed,
     toast,
     menu,
@@ -2145,7 +2144,7 @@ const MENUS: MenuDef[] = [
       {
         label: 'Exportar como',
         submenu: () => [
-          { label: 'Proyecto', ext: '.glitch', disabled: noDoc(), action: () => void exportCurrentProject() },
+          { label: 'Proyecto', ext: PROJECT_EXT, disabled: noDoc(), action: () => void exportCurrentProject() },
           'sep',
           ...exportUi.formats().map((f) => ({ label: f.label, ext: f.ext, disabled: f.why, action: () => exportUi.openDialog(f.format) })),
         ],
@@ -2409,7 +2408,7 @@ async function hashPixels(img: ImageData): Promise<string> {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
 }
 Object.assign(window, {
-  __glitch: {
+  __circuitek: {
     /** Dock layout (tests): read it, show / hide panels by id. */
     dock: {
       layout: () => shell.dock.layout,
