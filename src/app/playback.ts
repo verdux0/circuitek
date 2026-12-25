@@ -140,7 +140,7 @@ export class Playback {
       if (!l.media) continue;
       const p = this.players.get(l.src);
       if (p) {
-        l.src = (await this.assets.add(await p.snapshot(), l.name)).key;
+        l.src = this.assets.add(await this.assets.fit(await p.snapshot()), l.name);
         n++;
       }
       delete l.media;

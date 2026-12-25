@@ -56,7 +56,7 @@ export class VideoTrim {
     const next = await this.playback.open(r.blob, 'video');
     // A new source under a new key: undo brings back the whole video, and other layers that
     // share the original keep it.
-    const { key } = await this.assets.add(await createImageBitmap(next.poster), name, r.blob);
+    const key = this.assets.add(await this.assets.fit(await createImageBitmap(next.poster)), name, r.blob);
     const l = getLayer(this.store.doc, id);
     if (!l || l.locked || l.src !== src) {
       next.dispose();
