@@ -18,7 +18,7 @@ export const CONTOURS: [Contour, string][] = [
   ['cone', 'Cono'],
 ];
 
-interface FxBase {
+export interface FxBase {
   /** Added to the style (the checkbox in «Estilo de capa»). */
   on: boolean;
   /** Hidden with its eye in the layers list (kept in the style, not drawn). */
