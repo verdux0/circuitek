@@ -34,7 +34,7 @@ OR OTHER DEALINGS IN THE SOFTWARE.
 
 | Paquete | Versión | Autor | URL | Licencia | Uso |
 |---|---|---|---|---|---|
-| mediabunny | 1.66.0 | Vanilagy | https://github.com/Vanilagy/mediabunny | MPL-2.0 | Muxer MP4/WebM sobre WebCodecs, lectura de fotogramas exactos y del audio del vídeo original, recorte de vídeos (API Conversion), parser para las pruebas |
+| mediabunny | 1.66.8 | Vanilagy | https://github.com/Vanilagy/mediabunny | MPL-2.0 | Muxer MP4/WebM sobre WebCodecs, lectura de fotogramas exactos y del audio del vídeo original, recorte de vídeos (API Conversion), parser para las pruebas |
 | gifenc | 1.0.3 | Matt DesLauriers | https://github.com/mattdesl/gifenc | MIT | Cuantización de paleta (PnnQuant) y escritor GIF89a con NETSCAPE2.0 |
 | omggif | 1.0.10 | Dean McNamee | https://github.com/deanm/omggif | MIT | Decodificar GIF animados donde no hay `ImageDecoder` (Safari en iOS) |
 
@@ -50,12 +50,12 @@ OR OTHER DEALINGS IN THE SOFTWARE.
 
 | Paquete | Versión | Autor | URL | Licencia |
 |---|---|---|---|---|
-| konva | 10.9.1 | Anton Lavrenov | https://github.com/konvajs/konva | MIT |
+| konva | 10.14.0 | Anton Lavrenov | https://github.com/konvajs/konva | MIT |
 | sortablejs | 1.15.7 | SortableJS | https://github.com/SortableJS/Sortable | MIT |
 | idb-keyval | 6.3.0 | Jake Archibald | https://github.com/jakearchibald/idb-keyval | Apache-2.0 |
-| lucide | 1.69.0 | Lucide Contributors | https://github.com/lucide-icons/lucide | ISC |
+| lucide | 1.96.0 | Lucide Contributors | https://github.com/lucide-icons/lucide | ISC |
 | @vitejs/plugin-basic-ssl (solo desarrollo, `dev:phone`) | 2.3.0 | Vite team | https://github.com/vitejs/vite-plugin-basic-ssl | MIT |
-| @fontsource/* (Nunito, JetBrains Mono, Anton, Bebas Neue, VT323, Press Start 2P, Space Mono, Permanent Marker, Playfair Display) | 5.3.0 | Fontsource y los autores de cada fuente | https://fontsource.org | OFL-1.1 (fuentes) / MIT (paquetes) |
+| @fontsource/* (Nunito, JetBrains Mono, Anton, Bebas Neue, VT323, Press Start 2P, Space Mono, Permanent Marker, Playfair Display) | 5.3.1 | Fontsource y los autores de cada fuente | https://fontsource.org | OFL-1.1 (fuentes) / MIT (paquetes) |
 
 <!-- fonts:start -->
 ## Biblioteca de tipografías (generado por `tools/fonts/build-catalog.mjs`; no editar a mano)
