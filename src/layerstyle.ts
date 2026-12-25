@@ -7,7 +7,7 @@
  * against Adobe's documentation (its help pages answered 403 when this was written): see
  * PLAN-EFECTOS-RECORTE-PANELES.md, «no comprobado».
  */
-import type { Blend } from './doc';
+import { isBlend, type Blend } from './blend';
 import { asRecord, numberIn, oneOf } from './validate';
 
 export type Contour = 'linear' | 'gauss' | 'ring' | 'cone';
@@ -169,7 +169,6 @@ export function cloneStyle(s: LayerStyle): LayerStyle {
 
 /* ------------------------------ validation ------------------------------ */
 
-const BLEND_IDS = new Set(['source-over', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']);
 const HEX = /^#[0-9a-f]{6}$/i;
 const col = (v: unknown, d: string): string => (typeof v === 'string' && HEX.test(v) ? v.toLowerCase() : d);
 const CONTOUR_IDS = CONTOURS.map((c) => c[0]);
@@ -178,7 +177,7 @@ function base<T extends FxBase>(o: Record<string, unknown>, d: T): FxBase {
   return {
     on: o.on === true,
     hidden: o.hidden === true,
-    blend: (BLEND_IDS.has(o.blend as string) ? o.blend : d.blend) as Blend,
+    blend: isBlend(o.blend) ? o.blend : d.blend,
     opacity: numberIn(o.opacity, 0, 100, d.opacity),
     noise: numberIn(o.noise, 0, 100, d.noise),
     contour: oneOf(o.contour, CONTOUR_IDS, d.contour),

@@ -7,7 +7,8 @@
  * Global light: in a shadow with «Usar luz global», the angle edited is the document's light, so
  * every effect of every layer that uses it turns too.
  */
-import { BLENDS, getLayer, type Blend, type DocState } from '../doc';
+import { BLENDS, type Blend } from '../blend';
+import { getLayer, type DocState } from '../doc';
 import {
   CONTOURS, DEFAULT_LIGHT, EFFECTS, STYLE_PRESETS, cloneStyle, defaultStyle, scaleStyle, type EffectKey, type GlobalLight, type GlowFx, type InnerGlowFx,
   type LayerStyle, type ShadowFx,

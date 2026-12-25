@@ -1,6 +1,7 @@
 import { COMP_FRAG, FRAG, FX_FRAG, LAYER_FRAG, LAYER_VERT, VERT } from './shaders';
 import { buildGpuPasses, encParams, encSeed, type EncParams, type GlitchState, type GpuPass } from '../model';
-import { BLENDS, layerMatrix, type DocState, type Layer } from '../doc';
+import { BLENDS } from '../blend';
+import { layerMatrix, type DocState, type Layer } from '../doc';
 import { stateAtFrame } from '../motion';
 import { mixSeed } from '../prng';
 import {

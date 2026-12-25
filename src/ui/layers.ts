@@ -6,8 +6,8 @@
  * Neither knows where it is docked. All changes go through host.editDoc (undoable).
  */
 import Sortable from 'sortablejs';
+import { BLENDS } from '../blend';
 import {
-  BLENDS,
   cloneLayer,
   cropDocTo,
   fitLayer,
@@ -23,6 +23,7 @@ import {
   rotateLayer,
   type BitmapSource,
   type DocState,
+  type EditPhase,
   type Layer,
 } from '../doc';
 import type { TextProps } from '../text';
@@ -31,11 +32,10 @@ import { layerHasFx } from '../gl/renderer';
 import { EFFECTS, addedEffects, type EffectKey } from '../layerstyle';
 import { escapeHtml } from './dom';
 
-type Phase = 'live' | 'end' | 'once';
 export interface LayersHost {
   doc(): DocState;
   bitmaps: Map<string, BitmapSource>;
-  editDoc(fn: (d: DocState) => void, phase: Phase): void;
+  editDoc(fn: (d: DocState) => void, phase: EditPhase): void;
   select(id: string | null): void;
   pickFiles(): void;
   clampDocSize(w: number, h: number): [number, number];
@@ -43,7 +43,7 @@ export interface LayersHost {
   /** Toast with a «Deshacer» button that undoes the edit just made (touch has no Ctrl+Z). */
   toastUndo(msg: string): void;
   /** Text layers. */
-  editText(id: string, patch: Partial<TextProps>, phase: Phase): void;
+  editText(id: string, patch: Partial<TextProps>, phase: EditPhase): void;
   /** Puts the (persistent) font list into the text panel. */
   mountFontList(slot: HTMLElement): void;
   /** Weight / style choices of the layer's font ("400", "700i"…); null when it has no known variants. */

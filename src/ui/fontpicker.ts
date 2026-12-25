@@ -22,6 +22,7 @@ import {
   writeList,
   type FontEntry,
 } from '../fontlib';
+import type { EditPhase } from '../doc';
 import { escapeHtml } from './dom';
 
 type PickKind = 'lib' | 'system' | 'local' | 'user';
@@ -34,12 +35,11 @@ export interface PickItem {
   entry: FontEntry | null;
   meta: string;
 }
-export type ApplyPhase = 'live' | 'end' | 'once';
 export interface FontPickerHost {
   /** Fonts outside the catalog (system / computer / user files). */
   extra(): { system: string[]; local: string[]; user: string[] };
   current(): { fontId?: string; family: string } | null;
-  apply(item: PickItem, phase: ApplyPhase): void;
+  apply(item: PickItem, phase: EditPhase): void;
 }
 
 const ROW = 40;
@@ -363,7 +363,7 @@ export class FontPicker {
     this.list.setAttribute('aria-activedescendant', `fp-o-${this.active}`);
   }
 
-  private choose(i: number, phase: ApplyPhase): void {
+  private choose(i: number, phase: EditPhase): void {
     const it = this.view[i];
     if (!it) return;
     this.setActive(i, true);

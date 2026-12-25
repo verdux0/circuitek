@@ -1,11 +1,12 @@
 /** Extra signal stages after the CCD: one "module" card per stage with bypass, LED and knobs. */
+import type { EditPhase } from '../doc';
 import { STAGES, stageActive, type GlitchState, type StageId } from '../model';
 import { SliderRow } from './slider';
 import { ico } from './icons';
 
 export interface StagesHost {
   state: () => GlitchState;
-  edit: (fn: (s: GlitchState) => void, phase: 'live' | 'end' | 'once') => void;
+  edit: (fn: (s: GlitchState) => void, phase: EditPhase) => void;
 }
 
 export class StagesPanel {
