@@ -1,6 +1,8 @@
 import { COMP_FRAG, FRAG, FX_FRAG, LAYER_FRAG, LAYER_VERT, VERT } from './shaders';
 import { buildGpuPasses, encParams, encSeed, type EncParams, type GlitchState, type GpuPass } from '../model';
+import { inOrder } from '../async';
 import { BLENDS } from '../blend';
+import { MAX_ENCODERS } from '../encoder/client';
 import { layerMatrix, type DocState, type Layer } from '../doc';
 import { stateAtFrame } from '../motion';
 import { mixSeed } from '../prng';
@@ -721,11 +723,13 @@ export class GLRenderer {
   /** Frees caches of layers that are gone, then enforces the LRU budget. */
   private sweep(doc: DocState, usedNow: number): void {
     const ids = new Set(doc.layers.filter((l) => l.fx).map((l) => l.id));
-    for (const id of [...this.caches.keys()]) if (!ids.has(id.split('@')[0])) this.dropCache(id);
+    // A final render in progress still needs its own (their ids end in F).
+    const inUse = (id: string): boolean => this.finals > 0 && id.endsWith('F');
+    for (const id of [...this.caches.keys()]) if (!ids.has(id.split('@')[0]) && !inUse(id)) this.dropCache(id);
     for (const id of this.scratch.keys()) if (!ids.has(id)) this.scratch.delete(id);
     const bytes = (e: CacheEntry) => e.w * e.h * 4 * targetsOf(e);
     let total = [...this.caches.values()].reduce((a, e) => a + bytes(e), 0);
-    const lru = [...this.caches.entries()].filter(([id, e]) => e.used < usedNow && !e.encBusy && !(this.finals > 0 && id.endsWith('F'))).sort((a, b) => a[1].used - b[1].used);
+    const lru = [...this.caches.entries()].filter(([id, e]) => e.used < usedNow && !e.encBusy && !inUse(id)).sort((a, b) => a[1].used - b[1].used);
     while (total > this.cacheBudget && lru.length) {
       const [id, e] = lru.shift()!;
       total -= bytes(e);
@@ -777,15 +781,13 @@ export class GLRenderer {
     const start = this.clock + 1;
     const set = this.targets(job.w, job.h, 'final');
     const acc = this.beginAccum(job, set);
-    for (const l of job.doc.layers) {
-      if (!l.visible || l.opacity <= 0) continue;
-      const live = this.provider.source(l, (job.w / job.doc.w) * Math.max(l.scaleX, l.scaleY));
-      if (!live) continue;
-      // Final quality (thumbnails, export, capture) always runs every stage, playing or not.
-      const ref: SourceRef = { ...live, liveOnly: false };
-      if (job.layerFx && layerHasFx(l)) {
-        const { entry, pending } = this.layerCache(l, ref, job, set, true);
-        if (pending) await pending;
+    const layers = job.doc.layers.filter((l) => l.visible && l.opacity > 0);
+    // The encoders of a few layers work at the same time; the layers are composited in order.
+    // With `stream` the next layer waits until this one has been composited and freed.
+    for await (const p of inOrder(layers, stream ? 1 : MAX_ENCODERS, (l) => this.prepareFinal(l, job, set))) {
+      if (!p) continue;
+      const { l, ref, entry } = p;
+      if (entry) {
         this.compositeOuter(entry, l, job.doc, set, acc);
         this.composite(entry.tex, l, job.doc, set, acc);
         if (stream) this.dropCache(`${l.id}@${job.w}x${job.h}F`);
@@ -796,6 +798,18 @@ export class GLRenderer {
     const img = this.readFb(null, job.w, job.h);
     this.sweep(job.doc, start);
     return img;
+  }
+
+  /** A layer ready to composite in a final render: its glitched texture (null without effects), encoder included. */
+  private async prepareFinal(l: Layer, job: RenderJob, set: TargetSet): Promise<{ l: Layer; ref: SourceRef; entry: CacheEntry | null } | null> {
+    const live = this.provider.source(l, (job.w / job.doc.w) * Math.max(l.scaleX, l.scaleY));
+    if (!live) return null;
+    // Final quality (thumbnails, export, capture) always runs every stage, playing or not.
+    const ref: SourceRef = { ...live, liveOnly: false };
+    if (!job.layerFx || !layerHasFx(l)) return { l, ref, entry: null };
+    const { entry, pending } = this.layerCache(l, ref, job, set, true);
+    await pending;
+    return { l, ref, entry };
   }
 
   private beginAccum(job: RenderJob, set: TargetSet): { cur: Target; other: Target } {

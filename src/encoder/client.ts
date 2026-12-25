@@ -3,58 +3,106 @@ import type { EncRequest, EncResponse } from './worker';
 import { processEnc } from './process';
 import type { EncParams } from '../model';
 
+/** Layers encoded at the same time, at most. */
+export const MAX_ENCODERS = Math.min(4, navigator.hardwareConcurrency || 1);
+/** A worker that has not answered its first ping by then is taken as blocked. */
+const START_TIMEOUT = 3000;
+
+interface Job {
+  img: ImageData;
+  p: EncParams;
+  seed: number;
+  resolve: (r: ImageData) => void;
+  reject: (err: Error) => void;
+}
+interface Slot {
+  worker: Worker;
+  job: Job | null;
+}
+
+const copyOf = (img: ImageData): ImageData => new ImageData(img.data.slice(), img.width, img.height);
+
 /**
- * Runs the encoder stage in a Web Worker. If the worker cannot start (e.g. some browsers
- * block workers on file:// pages) it falls back to running on the main thread, so the
- * app never hangs.
+ * Runs the encoder stage in a small pool of Web Workers, one image per worker. A worker that
+ * cannot start or breaks is dropped and its image goes to another; with none left (e.g. some
+ * browsers block workers on file:// pages) the stage runs on the main thread, so the app never
+ * hangs.
  */
 export class EncoderClient {
-  private worker: Worker | null = null;
-  private nextId = 1;
-  private pending = new Map<number, { resolve: (r: ImageData) => void; img: ImageData; p: EncParams; seed: number }>();
-  private ready = false;
+  private readonly slots: Slot[] = [];
+  private readonly queue: Job[] = [];
+  /** Workers there may be: goes down when one fails. 0 = main thread. */
+  private limit = MAX_ENCODERS;
 
   constructor() {
-    try {
-      this.worker = new EncoderWorker();
-      this.worker.onmessage = (e: MessageEvent<EncResponse | { pong: true }>) => {
-        this.ready = true;
-        if ('pong' in e.data) return;
-        const { id, w, h, buf } = e.data;
-        const job = this.pending.get(id);
-        this.pending.delete(id);
-        job?.resolve(new ImageData(new Uint8ClampedArray(buf), w, h));
-      };
-      this.worker.onerror = () => this.fallback();
-      this.worker.postMessage({ ping: true });
-      // a worker that never answers the ping (blocked silently) also triggers the fallback
-      setTimeout(() => {
-        if (!this.ready) this.fallback();
-      }, 3000);
-    } catch {
-      this.worker = null;
+    // The first one starts with the app, so blocked workers are known before they are needed;
+    // the others start when several images wait at once.
+    this.addWorker();
+  }
+
+  /** Encodes a copy of `img`, which must not change until the result arrives. */
+  run(img: ImageData, p: EncParams, seed: number): Promise<ImageData> {
+    return new Promise((resolve, reject) => {
+      this.queue.push({ img, p, seed, resolve, reject });
+      this.pump();
+    });
+  }
+
+  /** Hands the waiting images to free workers. */
+  private pump(): void {
+    while (this.queue.length) {
+      const slot = this.slots.find((s) => !s.job) ?? this.addWorker();
+      if (slot) this.send(slot, this.queue.shift()!);
+      else if (this.limit > 0) return; // all busy: the next one to finish calls again
+      else {
+        const { img, p, seed, resolve, reject } = this.queue.shift()!;
+        processEnc(copyOf(img), p, seed).then(resolve, reject);
+      }
     }
   }
-
-  /** Switch to main-thread processing and re-run anything in flight. */
-  private fallback(): void {
-    if (!this.worker) return;
-    this.worker.terminate();
-    this.worker = null;
-    const jobs = [...this.pending.values()];
-    this.pending.clear();
-    for (const j of jobs) void processEnc(j.img, j.p, j.seed).then(j.resolve);
+  private send(slot: Slot, job: Job): void {
+    slot.job = job;
+    const { data, width: w, height: h } = copyOf(job.img);
+    const buf = data.buffer as ArrayBuffer;
+    slot.worker.postMessage({ w, h, buf, p: job.p, seed: job.seed } satisfies EncRequest, [buf]);
   }
 
-  run(img: ImageData, p: EncParams, seed: number): Promise<ImageData> {
-    const copy = new ImageData(img.data.slice(), img.width, img.height);
-    if (!this.worker) return processEnc(copy, p, seed);
-    const id = this.nextId++;
-    return new Promise((resolve) => {
-      this.pending.set(id, { resolve, img: new ImageData(copy.data.slice(), copy.width, copy.height), p, seed });
-      const buf = copy.data.buffer as ArrayBuffer;
-      const req: EncRequest = { id, w: img.width, h: img.height, buf, p, seed };
-      this.worker!.postMessage(req, [buf]);
-    });
+  private addWorker(): Slot | null {
+    if (this.slots.length >= this.limit) return null;
+    let worker: Worker;
+    try {
+      worker = new EncoderWorker();
+    } catch {
+      this.limit = this.slots.length;
+      return null;
+    }
+    const slot: Slot = { worker, job: null };
+    this.slots.push(slot);
+    const timer = setTimeout(() => this.drop(slot), START_TIMEOUT);
+    worker.onmessage = (e: MessageEvent<EncResponse>) => {
+      clearTimeout(timer);
+      if ('pong' in e.data) return;
+      const { job } = slot;
+      slot.job = null;
+      if ('error' in e.data) job?.reject(new Error(e.data.error));
+      else job?.resolve(new ImageData(new Uint8ClampedArray(e.data.buf), e.data.w, e.data.h));
+      this.pump();
+    };
+    worker.onerror = () => {
+      clearTimeout(timer);
+      this.drop(slot);
+    };
+    worker.postMessage({ ping: true });
+    return slot;
+  }
+  /** Gives up on a worker; what it was encoding goes first in the queue. */
+  private drop(slot: Slot): void {
+    const i = this.slots.indexOf(slot);
+    if (i < 0) return;
+    slot.worker.terminate();
+    this.slots.splice(i, 1);
+    this.limit = this.slots.length;
+    if (slot.job) this.queue.unshift(slot.job);
+    this.pump();
   }
 }
