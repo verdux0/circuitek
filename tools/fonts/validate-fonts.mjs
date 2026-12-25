@@ -2,7 +2,8 @@
 /**
  * Validates the bundled font library: catalog schema, unique ids, files present with the
  * declared size and a WOFF2 signature, the 300 KB per-file limit, the total budget, an allowed
- * licence with its text next to the files, and an entry per family in THIRD-PARTY.md.
+ * licence whose text and copyright notice are in LICENSES.txt, and an entry per family in
+ * THIRD-PARTY.md.
  *
  *   node tools/fonts/validate-fonts.mjs        # exit 1 on any error
  *
@@ -12,6 +13,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CATEGORY_LABELS } from './categories.mjs';
+import { LICENSES_FILE, flat, parseLicenses } from './licenses.mjs';
 
 export const ALLOWED_LICENSES = ['OFL-1.1', 'Apache-2.0', 'UFL-1.0', 'CC0-1.0', 'MIT', 'mit', 'Unlicense'];
 export const MAX_FILE_BYTES = 300 * 1024;
@@ -33,6 +35,7 @@ export function validateCatalog(catalog, io, thirdParty = null) {
   if (!Array.isArray(catalog.families) || !catalog.families.length) return [...err, 'families vacío'];
   const ids = new Set();
   const names = new Set();
+  const licenses = io.exists(LICENSES_FILE) ? parseLicenses(io.text(LICENSES_FILE)) : new Map();
   let total = 0;
   for (const [i, f] of catalog.families.entries()) {
     const at = `familia ${i} (${f?.id ?? '?'})`;
@@ -48,8 +51,13 @@ export function validateCatalog(catalog, io, thirdParty = null) {
     if (f.redistributable !== true) e(`${at}: no está marcada como redistribuible`);
     const lic = f.license;
     if (!lic || !ALLOWED_LICENSES.includes(lic.id)) e(`${at}: licencia no permitida «${lic?.id}»`);
-    if (!lic?.file || !io.exists(lic.file)) e(`${at}: falta el texto de la licencia (${lic?.file})`);
-    else if (io.size(lic.file) < 200 || !/licen[cs]e/i.test(io.text(lic.file))) e(`${at}: el archivo de licencia no parece una licencia`);
+    const kept = licenses.get(f.family);
+    if (lic?.file !== LICENSES_FILE || !kept) e(`${at}: falta en ${LICENSES_FILE}`);
+    else {
+      if (kept.id !== lic.id) e(`${at}: está bajo otra licencia en ${LICENSES_FILE} (${kept.id})`);
+      if (!lic.author || kept.notice !== flat(lic.author)) e(`${at}: falta su copyright en ${LICENSES_FILE}`);
+      if (kept.text.length < 200 || !/licen[cs]e/i.test(kept.text)) e(`${at}: el texto de su licencia no parece una licencia`);
+    }
     if (!f.package?.name || !f.package?.version) e(`${at}: falta el paquete de origen`);
     if (!f.photopea || typeof f.photopea.matched !== 'boolean') e(`${at}: falta photopea.matched`);
     if (!(f.substituteFor === null || typeof f.substituteFor === 'string')) e(`${at}: substituteFor debe ser null o texto`);
