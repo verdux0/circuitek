@@ -191,20 +191,33 @@ export class ProjectStore {
   async exportFile(id: string): Promise<Blob> {
     const p = await this.load(id);
     if (!p) throw new Error('el proyecto ya no existe');
-    const images: Record<string, string> = {};
-    for (const k of docImageKeys(p.rec.doc)) {
-      const b = await p.blob(k);
-      if (!b) throw new Error(`falta la imagen «${k}»`);
-      images[k] = await blobToDataUrl(b);
-    }
-    const fonts: Record<string, string> = {};
-    for (const f of p.rec.fonts) {
-      const b = await p.font(f);
-      if (b) fonts[f] = await blobToDataUrl(b);
-    }
-    const file = { format: PROJECT_FILE_FORMAT, v: PROJECT_VERSION, project: p.rec, images, fonts };
-    return new Blob([JSON.stringify(file)], { type: 'application/json' });
+    return buildProjectFile(p.rec, p.blob, p.font);
   }
+}
+
+/**
+ * A `.glitch` file (JSON with the images and fonts inlined as data URLs) for `rec`: a stored
+ * project, or the open document turned into a record without saving it anywhere.
+ */
+export async function buildProjectFile(
+  rec: ProjectRecord,
+  blobFor: (key: string) => BlobSource | Promise<Blob | undefined> | undefined,
+  fontFor: (family: string) => Blob | Promise<Blob | undefined> | undefined,
+): Promise<Blob> {
+  const images: Record<string, string> = {};
+  for (const k of docImageKeys(rec.doc)) {
+    const src = await blobFor(k);
+    const b = typeof src === 'function' ? await src() : src;
+    if (!b) throw new Error(`falta la imagen de la capa «${rec.doc.layers.find((l) => l.src === k)?.name ?? k}»`);
+    images[k] = await blobToDataUrl(b);
+  }
+  const fonts: Record<string, string> = {};
+  for (const f of rec.fonts) {
+    const b = await fontFor(f);
+    if (b) fonts[f] = await blobToDataUrl(b);
+  }
+  const file = { format: PROJECT_FILE_FORMAT, v: PROJECT_VERSION, project: rec, images, fonts };
+  return new Blob([JSON.stringify(file)], { type: 'application/json' });
 }
 
 /** Parses a `.glitch` file. Throws with a readable message when it is not one. */

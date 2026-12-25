@@ -13,7 +13,7 @@ import { StagesPanel } from './ui/stages';
 import { makeSampleImage } from './sample';
 import { SESSION_VERSION, Session } from './session';
 import { clampSize, cloneDoc, cloneLayer, emptyDoc, fxTargetId, sanitizeDoc, flipLayer, getLayer, makeLayer, newId, pasteLayer, resizeDoc, rotateLayer, textLayerName, type BitmapSource, type DocState, type Layer } from './doc';
-import { PROJECT_VERSION, ProjectStore, parseProjectFile, type ProjectMeta, type ProjectRecord } from './projects';
+import { PROJECT_VERSION, ProjectStore, buildProjectFile, parseProjectFile, type ProjectMeta, type ProjectRecord } from './projects';
 import { ContextMenu, type MenuEntry } from './ui/contextmenu';
 import { ico } from './ui/icons';
 import { BUNDLED_FONTS, DEFAULT_TEXT, SYSTEM_FONTS, cssFont, ensureFont, loadFontFile, measureText, queryLocalFamilies, rasterText, rasterTextAt, textWeight, type TextProps } from './text';
@@ -1341,6 +1341,36 @@ async function exportProjectPng(id: string): Promise<void> {
   const { doc: d } = await hydrate(cloneDoc(p.rec.doc), p.blob);
   await exportImage('image/png', d);
 }
+/**
+ * Archivo → Exportar como ▸ Proyecto: the open document as a `.glitch` file, straight to disk
+ * (download or the browser's save location). Like a saved project, video / GIF layers keep
+ * their current frame. Nothing is written to the browser's database.
+ */
+async function exportCurrentProject(): Promise<void> {
+  if (!doc.layers.length) return toast('No hay nada que exportar: importa una imagen primero');
+  try {
+    const snapshot = cloneDoc(doc);
+    await freezeMedia(snapshot);
+    const now = Date.now();
+    const name = project?.name ?? defaultProjectName();
+    const rec: ProjectRecord = {
+      v: PROJECT_VERSION,
+      id: project?.id ?? newId('P'),
+      name,
+      created: now,
+      updated: now,
+      thumb: await thumbOf(snapshot),
+      layers: snapshot.layers.length,
+      doc: snapshot,
+      fonts: docFonts(snapshot),
+    };
+    const blob = await buildProjectFile(rec, (k) => blobSources.get(k), (f) => fontBlobs.get(f));
+    download(blob, `${name.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'proyecto'}.glitch`);
+    toast(`Proyecto «${name}» exportado · ${(blob.size / 1e6).toFixed(1)} MB (ábrelo con Archivo → Abrir)`);
+  } catch (err) {
+    toast(`No se pudo exportar el proyecto: ${(err as Error).message}`);
+  }
+}
 async function exportProjectFile(id: string): Promise<void> {
   try {
     const blob = await projects.exportFile(id);
@@ -2029,26 +2059,38 @@ function toggleAllEffects(): void {
 }
 const anyEffectsShown = (): boolean => doc.layers.some((l) => l.style?.enabled && addedEffects(l.style).length > 0);
 
+/** Layer style entries (submenu «Estilo de capa ▸», as in Photopea). */
 function styleItems(id: string): MenuEntry[] {
   const l = getLayer(doc, id);
   const has = !!l && addedEffects(l.style).length > 0;
   return [
-    { label: 'Estilo de capa…', icon: 'style', action: () => openStyleDialog(id) },
+    { label: 'Opciones de estilo…', icon: 'style', action: () => openStyleDialog(id) },
     { label: 'Borrar estilo de capa', icon: 'eraser', disabled: !has, action: () => clearLayerStyle(id) },
     { label: anyEffectsShown() ? 'Ocultar todos los efectos' : 'Mostrar todos los efectos', icon: 'eye-off', disabled: !doc.layers.some((x) => addedEffects(x.style).length), action: toggleAllEffects },
     'sep',
-    { label: 'Copiar estilo', icon: 'brush', keys: 'Ctrl+Alt+C', action: () => copyStyle(id) },
+    { label: 'Clonar estilo', icon: 'brush', keys: 'Ctrl+Alt+C', action: () => copyStyle(id) },
     { label: styleClip ? `Pegar estilo de «${styleClip.from.slice(0, 18)}»` : 'Pegar estilo', icon: 'paste', keys: 'Ctrl+Alt+V', disabled: !styleClip, action: () => pasteStyle(id) },
-    'sep',
+  ];
+}
+/** Circuit entries (submenu «Circuito ▸»). */
+function circuitItems(id: string): MenuEntry[] {
+  return [
     { label: 'Clonar circuito', icon: 'circuit', keys: 'Ctrl+Alt+Shift+C', action: () => copyCircuit(id) },
     { label: circuitClip ? `Soldar circuito de «${circuitClip.from.slice(0, 18)}»` : 'Soldar circuito', icon: 'paste', keys: 'Ctrl+Alt+Shift+V', disabled: !circuitClip, action: () => pasteCircuit(id) },
+  ];
+}
+/** The two submenus every layer menu carries. */
+function styleSubmenus(id: string): MenuEntry[] {
+  return [
+    { label: 'Estilo de capa', icon: 'style', submenu: styleItems(id) },
+    { label: 'Circuito', icon: 'circuit', submenu: circuitItems(id) },
   ];
 }
 /** Menu of a row in the layers panel. */
 function openRowMenu(id: string, x: number, y: number): void {
   const l = getLayer(doc, id);
   if (!l) return;
-  menu.open(x, y, styleItems(id), `Capa ${l.name}`);
+  menu.open(x, y, [...styleItems(id), 'sep', ...circuitItems(id)], `Capa ${l.name}`);
 }
 
 /* ------------------------------ context menu (viewer) ------------------------------ */
@@ -2102,7 +2144,11 @@ const MENUS: MenuDef[] = [
       { label: 'Guardar Más', submenu: () => [{ label: 'Guardar como proyecto nuevo', keys: 'Ctrl+Shift+S', action: () => void saveProject(true), disabled: noDoc() }] },
       {
         label: 'Exportar como',
-        submenu: () => exportUi.formats().map((f) => ({ label: f.label, ext: f.ext, disabled: f.why, action: () => exportUi.openDialog(f.format) })),
+        submenu: () => [
+          { label: 'Proyecto', ext: '.glitch', disabled: noDoc(), action: () => void exportCurrentProject() },
+          'sep',
+          ...exportUi.formats().map((f) => ({ label: f.label, ext: f.ext, disabled: f.why, action: () => exportUi.openDialog(f.format) })),
+        ],
       },
     ],
   },
@@ -2178,22 +2224,33 @@ function openLayerMenu(id: string | null, x: number, y: number): void {
   const pasteItem = { label: 'Pegar capa', icon: 'paste', keys: 'Ctrl+V', disabled: !clip, action: pasteClip };
   const items: MenuEntry[] = l
     ? [
-        { label: 'Girar 90° a la izquierda', icon: 'rot-l', keys: '[', action: () => layerEdit(l.id, (x) => rotateLayer(x, -90)) },
-        { label: 'Girar 90° a la derecha', icon: 'rot-r', keys: ']', action: () => layerEdit(l.id, (x) => rotateLayer(x, 90)) },
-        { label: 'Girar 180°', icon: 'more', action: () => layerEdit(l.id, (x) => rotateLayer(x, 180)) },
-        { label: 'Enderezar (0°)', icon: 'rot-0', disabled: l.rotation === 0, action: () => layerEdit(l.id, (x) => (x.rotation = 0)) },
-        'sep',
-        { label: 'Espejo horizontal', icon: 'flip-h', keys: 'H', action: () => layerEdit(l.id, (x) => flipLayer(x, 'h')) },
-        { label: 'Espejo vertical', icon: 'flip-v', keys: 'Shift+H', action: () => layerEdit(l.id, (x) => flipLayer(x, 'v')) },
-        'sep',
-        ...styleItems(l.id),
+        {
+          label: 'Transformar',
+          icon: 'rot-r',
+          submenu: [
+            { label: 'Girar 90° a la izquierda', icon: 'rot-l', keys: '[', action: () => layerEdit(l.id, (x) => rotateLayer(x, -90)) },
+            { label: 'Girar 90° a la derecha', icon: 'rot-r', keys: ']', action: () => layerEdit(l.id, (x) => rotateLayer(x, 90)) },
+            { label: 'Girar 180°', icon: 'more', action: () => layerEdit(l.id, (x) => rotateLayer(x, 180)) },
+            { label: 'Enderezar (0°)', icon: 'rot-0', disabled: l.rotation === 0, action: () => layerEdit(l.id, (x) => (x.rotation = 0)) },
+            'sep',
+            { label: 'Espejo horizontal', icon: 'flip-h', keys: 'H', action: () => layerEdit(l.id, (x) => flipLayer(x, 'h')) },
+            { label: 'Espejo vertical', icon: 'flip-v', keys: 'Shift+H', action: () => layerEdit(l.id, (x) => flipLayer(x, 'v')) },
+          ],
+        },
+        ...styleSubmenus(l.id),
         'sep',
         { label: 'Copiar capa', icon: 'copy', keys: 'Ctrl+C', action: () => copyLayer(false) },
         { label: 'Cortar capa', icon: 'cut', keys: 'Ctrl+X', action: () => copyLayer(true) },
         pasteItem,
         { label: 'Duplicar', icon: 'duplicate', keys: 'Ctrl+J', action: () => layersPanel.duplicateActive() },
-        { label: 'Subir una posición', icon: 'up', disabled: doc.layers.indexOf(l) === doc.layers.length - 1, action: () => layersPanel.layerAction('up') },
-        { label: 'Bajar una posición', icon: 'down', disabled: doc.layers.indexOf(l) === 0, action: () => layersPanel.layerAction('down') },
+        {
+          label: 'Organizar',
+          icon: 'up',
+          submenu: [
+            { label: 'Subir una posición', icon: 'up', disabled: doc.layers.indexOf(l) === doc.layers.length - 1, action: () => layersPanel.layerAction('up') },
+            { label: 'Bajar una posición', icon: 'down', disabled: doc.layers.indexOf(l) === 0, action: () => layersPanel.layerAction('down') },
+          ],
+        },
         { label: 'Renombrar', icon: 'pencil', keys: 'F2', action: () => (shell.focus('layers'), layersPanel.renameActive()) },
         'sep',
         { label: 'Eliminar capa', icon: 'trash', keys: 'Supr', danger: true, action: () => layersPanel.deleteActive() },

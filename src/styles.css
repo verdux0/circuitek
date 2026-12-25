@@ -592,9 +592,10 @@ details.sub[open] { display: flex; flex-direction: column; gap: var(--sp-4); }
 .split-btn .ex-arrow { width: var(--h-ctl); padding: 0; border-left: var(--border) solid var(--c-overlay); border-radius: 0 var(--radius) var(--radius) 0; }
 .split-btn .ex-arrow[aria-expanded='true'] .ico { transform: rotate(180deg); }
 
-/* ======================= context / dropdown menus (light, as in the reference) ======================= */
+/* ======================= context / dropdown menus (light, as in the reference) =======================
+   Never scrolls: it grows to fit, and drops to compact rows when taller than the window. */
 .ctx-menu {
-  position: fixed; z-index: var(--z-menu); min-width: var(--menu-w); max-width: calc(100vw - var(--sp-5)); max-height: var(--menu-max-h); overflow: auto;
+  position: fixed; z-index: var(--z-menu); min-width: var(--menu-w); max-width: calc(100vw - var(--sp-5));
   padding: var(--sp-2) 0; background: var(--menu-bg); color: var(--menu-text); box-shadow: var(--menu-shadow); display: flex; flex-direction: column;
 }
 .ctx-item {
@@ -602,11 +603,14 @@ details.sub[open] { display: flex; flex-direction: column; gap: var(--sp-4); }
   padding: var(--sp-2) var(--sp-5); min-height: var(--h-row); color: var(--menu-text);
 }
 .ctx-item .ico { width: var(--icon-s); height: var(--icon-s); color: var(--menu-text-dim); }
-.ctx-item kbd { font: var(--fs-s) var(--font); color: var(--menu-text-dim); }
+.ctx-item kbd, .ctx-arrow { font: var(--fs-s) var(--font); color: var(--menu-text-dim); }
+.ctx-item[aria-expanded='true'] { background: var(--menu-hover); }
 .ctx-item:hover:not(:disabled), .ctx-item:focus { background: var(--menu-hover); }
 .ctx-item:disabled { opacity: 0.4; cursor: default; }
 .ctx-item.danger, .ctx-item.danger .ico { color: var(--c-danger); }
 .ctx-sep { height: var(--border); background: var(--menu-line); margin: var(--sp-2) 0; }
+.ctx-menu.compact .ctx-item { min-height: 0; padding-top: var(--sp-1); padding-bottom: var(--sp-1); }
+.ctx-menu.compact .ctx-sep { margin: var(--sp-1) 0; }
 .ex-mi { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; white-space: normal; }
 .ex-mi small { font-size: var(--fs-s); color: var(--menu-text-dim); max-width: calc(var(--menu-w) * 1.2); }
 .ctx-item:has(.ex-mi) { min-height: calc(var(--h-row) * 1.5); }
