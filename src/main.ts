@@ -12,7 +12,7 @@ import { StagesPanel } from './ui/stages';
 import { makeSampleImage } from './sample';
 import { SESSION_VERSION, Session } from './session';
 import { clampSize, cloneDoc, cloneLayer, emptyDoc, fxTargetId, sanitizeDoc, flipLayer, getLayer, makeLayer, newId, pasteLayer, resizeDoc, rotateLayer, textLayerName, type BitmapSource, type DocState, type Layer } from './doc';
-import { PROJECT_ACCEPT, PROJECT_EXT, PROJECT_VERSION, ProjectStore, buildProjectFile, parseProjectFile, type ProjectMeta, type ProjectRecord } from './projects';
+import { PROJECT_ACCEPT, PROJECT_EXT, PROJECT_VERSION, ProjectStore, buildProjectFile, projectFileName, parseProjectFile, type ProjectMeta, type ProjectRecord } from './projects';
 import { ContextMenu, type MenuEntry } from './ui/contextmenu';
 import { ico } from './ui/icons';
 import { BUNDLED_FONTS, DEFAULT_TEXT, SYSTEM_FONTS, cssFont, ensureFont, loadFontFile, measureText, queryLocalFamilies, rasterText, rasterTextAt, textWeight, type TextProps } from './text';
@@ -42,8 +42,9 @@ import { trimDialog } from './ui/trimdialog';
 import { StyleDialog } from './ui/styledialog';
 import { addedEffects, cloneStyle, defaultStyle, type EffectKey, type LayerStyle as FxStyle } from './layerstyle';
 import { toCrop } from './crop';
+import { byId as $, escapeHtml } from './ui/dom';
+import { download } from './export/save';
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 /** Menus, options bar, canvas and dock columns (panels by id: see ui/shell.ts). */
 const shell = initShell();
 hydrateIcons();
@@ -1085,18 +1086,15 @@ function pasteClip(): void {
   if (doc.layers.length === 1) viewport.fit();
   toast('Capa pegada');
 }
-document.addEventListener('copy', (e) => {
+/** Puts the token of the layer just copied / cut on the clipboard (text selections keep the normal copy). */
+function claimClipboard(e: ClipboardEvent): void {
   if (!pendingCopyToken || isTyping(e.target) || hasTextSelection()) return;
   e.clipboardData?.setData('text/plain', pendingCopyToken);
   e.preventDefault();
   pendingCopyToken = '';
-});
-document.addEventListener('cut', (e) => {
-  if (!pendingCopyToken || isTyping(e.target) || hasTextSelection()) return;
-  e.clipboardData?.setData('text/plain', pendingCopyToken);
-  e.preventDefault();
-  pendingCopyToken = '';
-});
+}
+document.addEventListener('copy', claimClipboard);
+document.addEventListener('cut', claimClipboard);
 window.addEventListener('paste', (e) => {
   if (isTyping(e.target)) return;
   pasteSeen = true;
@@ -1216,9 +1214,6 @@ async function refreshProjects(): Promise<void> {
   renderProjects();
 }
 
-function escapeHtml(x: string): string {
-  return x.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
 const dateFmt = new Intl.DateTimeFormat('es', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 function renderProjects(): void {
@@ -1362,7 +1357,7 @@ async function exportCurrentProject(): Promise<void> {
       fonts: docFonts(snapshot),
     };
     const blob = await buildProjectFile(rec, (k) => blobSources.get(k), (f) => fontBlobs.get(f));
-    download(blob, `${name.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'proyecto'}${PROJECT_EXT}`);
+    download(blob, projectFileName(name));
     toast(`Proyecto «${name}» exportado · ${(blob.size / 1e6).toFixed(1)} MB (ábrelo con Archivo → Abrir)`);
   } catch (err) {
     toast(`No se pudo exportar el proyecto: ${(err as Error).message}`);
@@ -1372,20 +1367,12 @@ async function exportProjectFile(id: string): Promise<void> {
   try {
     const blob = await projects.exportFile(id);
     const name = projectList.find((p) => p.id === id)?.name ?? 'proyecto';
-    download(blob, `${name.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'proyecto'}${PROJECT_EXT}`);
+    download(blob, projectFileName(name));
     toast('Proyecto exportado (ábrelo luego con el botón de abrir archivo)');
   } catch (err) {
     toast(`No se pudo exportar: ${(err as Error).message}`);
   }
 }
-function download(blob: Blob, name: string): void {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}
-
 const projectFile = document.createElement('input');
 projectFile.type = 'file';
 projectFile.accept = PROJECT_ACCEPT;
@@ -1434,11 +1421,7 @@ $('btn-preset-save').addEventListener('click', () => {
   const name = `circuitek-${cur().seed}`;
   const style = fxLayer()?.style;
   const blob = new Blob([JSON.stringify(toPresetFile(name, cur(), style && addedEffects(style).length ? style : undefined), null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${name}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  download(blob, `${name}.json`);
 });
 const presetFile = $<HTMLInputElement>('preset-file');
 $('btn-preset-load').addEventListener('click', () => presetFile.click());

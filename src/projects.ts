@@ -40,6 +40,7 @@ type BlobSource = Blob | (() => Promise<Blob>);
 export const PROJECT_FILE_FORMAT = 'circuitek-project';
 /** Extension of exported projects. */
 export const PROJECT_EXT = '.tek';
+export const projectFileName = (name: string): string => `${name.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'proyecto'}${PROJECT_EXT}`;
 /** What «Abrir…» takes: `.glitch` is the extension exported projects had before (same contents). */
 export const PROJECT_ACCEPT = `${PROJECT_EXT},.glitch,application/json`;
 

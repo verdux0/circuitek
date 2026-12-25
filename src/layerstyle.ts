@@ -8,6 +8,7 @@
  * PLAN-EFECTOS-RECORTE-PANELES.md, «no comprobado».
  */
 import type { Blend } from './doc';
+import { asRecord, numberIn, oneOf } from './validate';
 
 export type Contour = 'linear' | 'gauss' | 'ring' | 'cone';
 export const CONTOURS: [Contour, string][] = [
@@ -170,9 +171,6 @@ export function cloneStyle(s: LayerStyle): LayerStyle {
 
 const BLEND_IDS = new Set(['source-over', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']);
 const HEX = /^#[0-9a-f]{6}$/i;
-const n = (v: unknown, lo: number, hi: number, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
-const pick = <T extends string>(v: unknown, opts: readonly T[], d: T): T => (opts.includes(v as T) ? (v as T) : d);
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 const col = (v: unknown, d: string): string => (typeof v === 'string' && HEX.test(v) ? v.toLowerCase() : d);
 const CONTOUR_IDS = CONTOURS.map((c) => c[0]);
 
@@ -181,32 +179,32 @@ function base<T extends FxBase>(o: Record<string, unknown>, d: T): FxBase {
     on: o.on === true,
     hidden: o.hidden === true,
     blend: (BLEND_IDS.has(o.blend as string) ? o.blend : d.blend) as Blend,
-    opacity: n(o.opacity, 0, 100, d.opacity),
-    noise: n(o.noise, 0, 100, d.noise),
-    contour: pick(o.contour, CONTOUR_IDS, d.contour),
+    opacity: numberIn(o.opacity, 0, 100, d.opacity),
+    noise: numberIn(o.noise, 0, 100, d.noise),
+    contour: oneOf(o.contour, CONTOUR_IDS, d.contour),
   };
 }
 function shadow(o: Record<string, unknown>, d: ShadowFx): ShadowFx {
   return {
     ...base(o, d),
     color: col(o.color, d.color),
-    angle: n(o.angle, -180, 180, d.angle),
+    angle: numberIn(o.angle, -180, 180, d.angle),
     useGlobal: o.useGlobal !== false,
-    distance: n(o.distance, 0, 1000, d.distance),
-    spread: n(o.spread, 0, 100, d.spread),
-    size: n(o.size, 0, 250, d.size),
+    distance: numberIn(o.distance, 0, 1000, d.distance),
+    spread: numberIn(o.spread, 0, 100, d.spread),
+    size: numberIn(o.size, 0, 250, d.size),
   };
 }
 function glow(o: Record<string, unknown>, d: GlowFx): GlowFx {
   return {
     ...base(o, d),
-    fill: pick(o.fill, ['color', 'gradient'] as const, d.fill),
+    fill: oneOf(o.fill, ['color', 'gradient'] as const, d.fill),
     color: col(o.color, d.color),
     color2: col(o.color2, d.color2),
-    technique: pick(o.technique, ['softer', 'precise'] as const, d.technique),
-    spread: n(o.spread, 0, 100, d.spread),
-    size: n(o.size, 0, 250, d.size),
-    range: n(o.range, 1, 100, d.range),
+    technique: oneOf(o.technique, ['softer', 'precise'] as const, d.technique),
+    spread: numberIn(o.spread, 0, 100, d.spread),
+    size: numberIn(o.size, 0, 250, d.size),
+    range: numberIn(o.range, 1, 100, d.range),
   };
 }
 
@@ -217,10 +215,10 @@ export function sanitizeStyle(raw: unknown): LayerStyle | undefined {
   const d = defaultStyle();
   return {
     enabled: o.enabled !== false,
-    dropShadow: { ...shadow(obj(o.dropShadow), d.dropShadow), knockout: obj(o.dropShadow).knockout !== false },
-    outerGlow: glow(obj(o.outerGlow), d.outerGlow),
-    innerShadow: shadow(obj(o.innerShadow), d.innerShadow),
-    innerGlow: { ...glow(obj(o.innerGlow), d.innerGlow), source: pick(obj(o.innerGlow).source, ['edge', 'center'] as const, d.innerGlow.source) },
+    dropShadow: { ...shadow(asRecord(o.dropShadow), d.dropShadow), knockout: asRecord(o.dropShadow).knockout !== false },
+    outerGlow: glow(asRecord(o.outerGlow), d.outerGlow),
+    innerShadow: shadow(asRecord(o.innerShadow), d.innerShadow),
+    innerGlow: { ...glow(asRecord(o.innerGlow), d.innerGlow), source: oneOf(asRecord(o.innerGlow).source, ['edge', 'center'] as const, d.innerGlow.source) },
   };
 }
 

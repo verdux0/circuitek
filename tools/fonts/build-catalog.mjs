@@ -57,22 +57,17 @@ const COMPLEMENT = [
 const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8').replace(/^\)\]\}'/, ''));
 
-async function getJson(url, tries = 4) {
+/** fetch that retries when the server is busy (429 / 5xx). */
+async function fetchOk(url, tries = 4) {
   for (let i = 0; ; i++) {
     const r = await fetch(url);
-    if (r.ok) return r.json();
+    if (r.ok) return r;
     if (i >= tries || (r.status !== 429 && r.status < 500)) throw new Error(`${r.status} ${url}`);
     await new Promise((res) => setTimeout(res, 800 * (i + 1)));
   }
 }
-async function getBytes(url, tries = 4) {
-  for (let i = 0; ; i++) {
-    const r = await fetch(url);
-    if (r.ok) return new Uint8Array(await r.arrayBuffer());
-    if (i >= tries || (r.status !== 429 && r.status < 500)) throw new Error(`${r.status} ${url}`);
-    await new Promise((res) => setTimeout(res, 800 * (i + 1)));
-  }
-}
+const getJson = async (url) => (await fetchOk(url)).json();
+const getBytes = async (url) => new Uint8Array(await (await fetchOk(url)).arrayBuffer());
 /** Small promise pool. */
 async function pool(items, n, fn) {
   const res = new Array(items.length);

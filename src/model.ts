@@ -4,6 +4,7 @@
  */
 import { mixSeed } from './prng';
 import { cloneStyle, sanitizeStyle, type LayerStyle } from './layerstyle';
+import { numberIn } from './validate';
 
 export const PINS = ['SUB', 'RG', 'OD', 'TG', 'AB', 'HCLK'] as const;
 export type Pin = (typeof PINS)[number];
@@ -240,10 +241,8 @@ export function cloneState(s: GlitchState): GlitchState {
 }
 
 function num(v: unknown, d: ParamDef | { min: number; max: number; def: number; step?: number }): number {
-  const n = typeof v === 'number' && Number.isFinite(v) ? v : d.def;
-  const c = Math.min(d.max, Math.max(d.min, n));
-  const step = d.step ?? 0;
-  return step >= 1 ? Math.round(c) : c;
+  const n = numberIn(v, d.min, d.max, d.def);
+  return (d.step ?? 0) >= 1 ? Math.round(n) : n;
 }
 
 /** Validates any parsed JSON into a well-formed state (unknown keys dropped, ranges clamped). */

@@ -6,6 +6,7 @@
  */
 import { DEFAULT_FPS, clampSpeed, estimateFps, frameAt } from './timing';
 import type { Transport } from './animclock';
+import { countGifFrames } from './gifblocks';
 
 export interface MediaPlayer extends Transport {
   readonly kind: 'video' | 'gif';
@@ -675,31 +676,8 @@ export async function mediaKind(f: Blob & { name?: string }): Promise<'video' | 
   return null;
 }
 
-/** Counts image descriptors (0x2C after a block boundary) cheaply: stops at the second frame. */
 export function gifFrameCountAtLeast2(bytes: Uint8Array): boolean {
-  if (bytes.length < 13 || String.fromCharCode(...bytes.subarray(0, 3)) !== 'GIF') return false;
-  let p = 13;
-  const flags = bytes[10];
-  if (flags & 0x80) p += 3 * (1 << ((flags & 7) + 1));
-  let frames = 0;
-  while (p < bytes.length) {
-    const b = bytes[p];
-    if (b === 0x3b) break;
-    if (b === 0x21) {
-      p += 2;
-      while (p < bytes.length && bytes[p] !== 0) p += bytes[p] + 1;
-      p++;
-    } else if (b === 0x2c) {
-      if (++frames >= 2) return true;
-      const lf = bytes[p + 9];
-      p += 10;
-      if (lf & 0x80) p += 3 * (1 << ((lf & 7) + 1));
-      p++; // LZW min code size
-      while (p < bytes.length && bytes[p] !== 0) p += bytes[p] + 1;
-      p++;
-    } else return false;
-  }
-  return false;
+  return bytes.length >= 13 && String.fromCharCode(...bytes.subarray(0, 3)) === 'GIF' && countGifFrames(bytes, 2) >= 2;
 }
 
 async function gifIsAnimated(f: Blob): Promise<boolean> {

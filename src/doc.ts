@@ -8,6 +8,7 @@ import { sanitizeState, type GlitchState } from './model';
 import { DEFAULT_TEXT } from './text';
 import { flipCrop, resizeCrop, rotateCrop, sanitizeCrop, type CropRect } from './crop';
 import { cloneStyle, sanitizeLight, sanitizeStyle, type GlobalLight, type LayerStyle } from './layerstyle';
+import { numberIn } from './validate';
 
 export const BLENDS = [
   ['source-over', 'Normal'],
@@ -370,7 +371,7 @@ export interface BitmapSource {
 
 /* ------------------------------ validation (stored sessions) ------------------------------ */
 
-const num = (v: unknown, d: number, min = -1e7, max = 1e7): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d);
+const num = (v: unknown, d: number, min = -1e7, max = 1e7): number => numberIn(v, min, max, d);
 const str = (v: unknown, d: string, max = 200): string => (typeof v === 'string' ? v.slice(0, max) : d);
 const HEX = /^#[0-9a-f]{6}$/i;
 const BLEND_SET = new Set<string>(BLENDS.map((b) => b[0]));

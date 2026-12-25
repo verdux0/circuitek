@@ -29,6 +29,7 @@ import type { TextProps } from '../text';
 import { addIco, ico } from './icons';
 import { layerHasFx } from '../gl/renderer';
 import { EFFECTS, addedEffects, type EffectKey } from '../layerstyle';
+import { escapeHtml } from './dom';
 
 type Phase = 'live' | 'end' | 'once';
 export interface LayersHost {
@@ -600,8 +601,3 @@ export class LayersPanel {
     });
   }
 }
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
-

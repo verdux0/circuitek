@@ -162,6 +162,7 @@ export class DownloadSink implements SaveSink {
   }
 }
 
+/** Hands a file to the browser's downloads. */
 export function download(blob: Blob, name: string): void {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

@@ -13,6 +13,7 @@
  * Everything remote is untrusted: only https and the expected hosts, strict checksum format,
  * size / frame / dimension limits, and no HTML built from remote strings (callers use the DOM).
  */
+import { countGifFrames } from '../media/gifblocks';
 
 export const API_ORIGIN = 'https://gifcities.archive.org';
 export const API_PATH = '/api/v1/gifsearch';
@@ -272,26 +273,8 @@ export function checkGif(bytes: Uint8Array, maxFrames = MAX_GIF_FRAMES, maxSide 
   const h = bytes[8] | (bytes[9] << 8);
   if (!w || !h) return 'GIF sin tamaño';
   if (w > maxSide || h > maxSide) return `GIF demasiado grande (${w}×${h}, máximo ${maxSide} px)`;
-  let p = 13;
-  if (bytes[10] & 0x80) p += 3 * (1 << ((bytes[10] & 7) + 1));
-  let frames = 0;
-  while (p < bytes.length) {
-    const b = bytes[p];
-    if (b === 0x3b) break;
-    if (b === 0x21) {
-      p += 2;
-      while (p < bytes.length && bytes[p] !== 0) p += bytes[p] + 1;
-      p++;
-    } else if (b === 0x2c) {
-      if (++frames > maxFrames) return `demasiados fotogramas (más de ${maxFrames})`;
-      const lf = bytes[p + 9];
-      p += 10;
-      if (lf & 0x80) p += 3 * (1 << ((lf & 7) + 1));
-      p++;
-      while (p < bytes.length && bytes[p] !== 0) p += bytes[p] + 1;
-      p++;
-    } else break;
-  }
+  const frames = countGifFrames(bytes, maxFrames + 1);
+  if (frames > maxFrames) return `demasiados fotogramas (más de ${maxFrames})`;
   return frames ? null : 'GIF sin fotogramas';
 }
 

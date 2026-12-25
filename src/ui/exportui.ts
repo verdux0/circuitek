@@ -17,6 +17,7 @@ import {
   type ExportHost, type VideoCaps,
 } from '../export/exporter';
 import { DownloadSink, FolderSink, canPickFolder, ensurePermission, pickFolder, rememberFolder, savedFolder, type SaveSink } from '../export/save';
+import { escapeHtml } from './dom';
 
 export interface ExportUiHost extends ExportHost {
   doc(): DocState;
@@ -48,7 +49,6 @@ function loadDefaults(): ExportSettings {
   }
 }
 
-const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const fmtNum = (v: number, d = 1): string => (Math.round(v * 10 ** d) / 10 ** d).toLocaleString('es-ES');
 
 export class ExportUI {
@@ -435,7 +435,7 @@ export class ExportUI {
           <fieldset class="ex-opts"><legend>Propiedades</legend>${opts}</fieldset>
           <p class="ex-note" id="ex-note" aria-live="polite"></p>
           <fieldset class="ex-file"><legend>Archivo</legend>
-            <label class="ex-field ex-wide"><span>Nombre</span><input id="ex-tpl" type="text" spellcheck="false" value="${esc(s.template)}" aria-describedby="ex-tokens" /></label>
+            <label class="ex-field ex-wide"><span>Nombre</span><input id="ex-tpl" type="text" spellcheck="false" value="${escapeHtml(s.template)}" aria-describedby="ex-tokens" /></label>
             <p class="ex-preview">→ <output id="ex-name" aria-live="polite"></output></p>
             <p class="ex-small" id="ex-tokens">Variables: {nombre} {seed} {fecha} {hora} {formato} {ancho} {alto}</p>
             ${fsa ? `<div class="ex-save" role="radiogroup" aria-label="Ubicación">

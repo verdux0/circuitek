@@ -4,6 +4,7 @@
  * the document is always rendered whole (the glitch pattern never changes when cropping) and only
  * this rectangle is shown and exported. Pure maths here; the tool UI is ui/croptool.ts.
  */
+import { clamp } from './math';
 
 export interface CropRect {
   x: number;
@@ -38,8 +39,6 @@ export const CROP_MIN = 8;
 /** Handles: corners and sides, by the edges they move. */
 export type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 export const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
-
-const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 /** Validates a stored crop. Undefined = no crop (also for the whole canvas or anything invalid). */
 export function sanitizeCrop(raw: unknown): CropRect | undefined {

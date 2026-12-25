@@ -194,14 +194,21 @@ export class GLRenderer {
 
   /* ------------------------------ textures ------------------------------ */
 
-  private emptyTarget(w: number, h: number): Target {
+  /** A new texture, left bound: clamped to its edges, with `minFilter` when shrunk. */
+  private newTexture(minFilter: number): WebGLTexture {
     const gl = this.gl;
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, minFilter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  private emptyTarget(w: number, h: number): Target {
+    const gl = this.gl;
+    const tex = this.newTexture(gl.LINEAR);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
     const fb = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
@@ -251,12 +258,7 @@ export class GLRenderer {
     g.translate(0, ref.h);
     g.scale(1, -1);
     g.drawImage(img as CanvasImageSource, 0, 0, ref.w, ref.h);
-    const tex = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const tex = this.newTexture(gl.LINEAR_MIPMAP_LINEAR);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, cv);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -277,12 +279,7 @@ export class GLRenderer {
       s = undefined;
     }
     if (!s) {
-      const tex = gl.createTexture()!;
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const tex = this.newTexture(gl.LINEAR);
       s = { tex, bytes: ref.w * ref.h * 4, used: 0, frame: undefined, w: ref.w, h: ref.h };
       this.sources.set(ref.key, s);
     }
@@ -446,14 +443,7 @@ export class GLRenderer {
     const key = this.cacheKey(l, ref, job);
     let e = this.caches.get(id);
     if (e && (e.w !== job.w || e.h !== job.h)) {
-      if (e.side) this.freeTarget(e.side);
-      for (const o of e.outer ?? []) if (!o.borrowed) this.freeTarget(o.t);
-      if (e.styled) {
-        if (e.styled.content) this.freeTarget(e.styled.content);
-        for (const o of e.styled.outer) this.freeTarget(o.src);
-      }
-      this.freeTarget(e);
-      this.caches.delete(id);
+      this.dropCache(id);
       e = undefined;
     }
     if (!e) {
@@ -628,7 +618,7 @@ export class GLRenderer {
     const glow = f as GlowFx;
     const { grow, blur } = maskRadii(f.size, f.spread, !shadow && glow.technique === 'precise');
     // 1. Mask: the layer's alpha (inverted for inner effects), moved away from the light.
-    this.fxPass(w.m1.fb, set, this.tmpTex(set), null, (u) => {
+    this.fxPass(w.m1.fb, set, set.tmp.tex, null, (u) => {
       gl.uniform1i(u.u_op, 0);
       gl.uniform2f(u.u_offset, dx / job.doc.w, -dy / job.doc.h);
       gl.uniform1i(u.u_invert, inner ? 1 : 0);
@@ -636,12 +626,12 @@ export class GLRenderer {
     // 2. Grow (separable max), 3. blur (separable gaussian), both ping-pong m1 ↔ m2.
     const sep = (op: number, r: number) => {
       if (r * k < 0.5) return;
-      this.fxPass(w.m2.fb, set, this.tmpTex(set), w.m1.tex, (u) => {
+      this.fxPass(w.m2.fb, set, set.tmp.tex, w.m1.tex, (u) => {
         gl.uniform1i(u.u_op, op);
         gl.uniform2f(u.u_dir, 1, 0);
         gl.uniform1f(u.u_radius, r * k);
       });
-      this.fxPass(w.m1.fb, set, this.tmpTex(set), w.m2.tex, (u) => {
+      this.fxPass(w.m1.fb, set, set.tmp.tex, w.m2.tex, (u) => {
         gl.uniform1i(u.u_op, op);
         gl.uniform2f(u.u_dir, 0, 1);
         gl.uniform1f(u.u_radius, r * k);
@@ -650,10 +640,10 @@ export class GLRenderer {
     sep(1, grow);
     sep(2, blur);
     // 4. Colour: contour, range, noise, opacity; clipped inside the layer or knocked out under it.
-    const [r1, g1, b1] = rgb(f.color);
-    const [r2, g2, b2] = rgb(shadow ? f.color : glow.color2);
+    const [r1, g1, b1] = hexRgb(f.color);
+    const [r2, g2, b2] = hexRgb(shadow ? f.color : glow.color2);
     const clip = inner ? 1 : kind === 'dropShadow' && (f as { knockout?: boolean }).knockout ? 2 : 0;
-    this.fxPass(w.e.fb, set, this.tmpTex(set), w.m1.tex, (u) => {
+    this.fxPass(w.e.fb, set, set.tmp.tex, w.m1.tex, (u) => {
       gl.uniform1i(u.u_op, 3);
       gl.uniform3f(u.u_color, r1, g1, b1);
       gl.uniform3f(u.u_color2, r2, g2, b2);
@@ -666,10 +656,6 @@ export class GLRenderer {
       gl.uniform1i(u.u_clip, clip);
       gl.uniform1i(u.u_center, kind === 'innerGlow' && (f as InnerGlowFx).source === 'center' ? 1 : 0);
     });
-  }
-
-  private tmpTex(set: TargetSet): WebGLTexture {
-    return set.tmp.tex;
   }
 
   /** An inner effect (fx) over the layer (content) with its blend mode, into `out`; keeps the layer's alpha. */
@@ -726,10 +712,7 @@ export class GLRenderer {
     if (!e) return;
     if (e.side) this.freeTarget(e.side);
     for (const o of e.outer ?? []) if (!o.borrowed) this.freeTarget(o.t);
-    if (e.styled) {
-      if (e.styled.content) this.freeTarget(e.styled.content);
-      for (const o of e.styled.outer) this.freeTarget(o.src);
-    }
+    this.dropStyled(e);
     this.freeTarget(e);
     this.caches.delete(id);
   }
@@ -864,8 +847,6 @@ export class GLRenderer {
     ext?.loseContext();
   }
 }
-
-const rgb = (hex: string): [number, number, number] => hexRgb(hex);
 
 /** Textures a cache entry holds (for the memory budget). */
 function targetsOf(e: CacheEntry): number {

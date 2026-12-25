@@ -14,6 +14,7 @@ import {
 } from '../layerstyle';
 import { SliderRow } from './slider';
 import { openWindow, type WindowHandle } from './window';
+import { escapeHtml } from './dom';
 
 export interface StyleHost {
   doc(): DocState;
@@ -22,8 +23,6 @@ export interface StyleHost {
   /** Ends the visit: commit (one undo step) or put back the style / light it started with. */
   finish(id: string, commit: boolean, before: { style: LayerStyle | undefined; light: GlobalLight | undefined }): void;
 }
-
-const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export class StyleDialog {
   private win: WindowHandle | null = null;
@@ -56,7 +55,7 @@ export class StyleDialog {
           <label class="st-preset"><span>Estilo predefinido</span>
             <select class="st-presets" aria-label="Aplicar un estilo predefinido">
               <option value="">Elegir…</option>
-              ${STYLE_PRESETS.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('')}
+              ${STYLE_PRESETS.map((p, i) => `<option value="${i}">${escapeHtml(p.name)}</option>`).join('')}
             </select>
           </label>
           <div class="st-items" role="listbox" aria-label="Efectos de la capa"></div>
@@ -197,30 +196,27 @@ export class StyleDialog {
       box.append(r.el);
       return r;
     };
-    const select = (label: string, opts: [string, string][], value: string, apply: (v: string) => void) => {
+    const field = (label: string, control: HTMLElement) => {
       const l = document.createElement('label');
       l.className = 'st-field';
       const sp = document.createElement('span');
       sp.textContent = label;
+      l.append(sp, control);
+      box.append(l);
+    };
+    const select = (label: string, opts: [string, string][], value: string, apply: (v: string) => void) => {
       const sel = document.createElement('select');
-      sel.innerHTML = opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+      sel.innerHTML = opts.map(([v, t]) => `<option value="${escapeHtml(v)}">${escapeHtml(t)}</option>`).join('');
       sel.value = value;
       sel.addEventListener('change', () => apply(sel.value));
-      l.append(sp, sel);
-      box.append(l);
-      return sel;
+      field(label, sel);
     };
     const color = (label: string, value: string, apply: (v: string) => void) => {
-      const l = document.createElement('label');
-      l.className = 'st-field';
-      const sp = document.createElement('span');
-      sp.textContent = label;
       const inp = document.createElement('input');
       inp.type = 'color';
       inp.value = value;
       inp.addEventListener('input', () => apply(inp.value));
-      l.append(sp, inp);
-      box.append(l);
+      field(label, inp);
     };
     const check = (label: string, value: boolean, apply: (v: boolean) => void) => {
       const l = document.createElement('label');

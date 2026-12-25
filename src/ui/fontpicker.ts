@@ -22,6 +22,7 @@ import {
   writeList,
   type FontEntry,
 } from '../fontlib';
+import { escapeHtml } from './dom';
 
 export type PickKind = 'lib' | 'system' | 'local' | 'user';
 export interface PickItem {
@@ -65,9 +66,6 @@ const store = (): Storage | null => {
   }
 };
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
 const cssFamily = (f: string): string => `"${f.replace(/["\\]/g, '')}", sans-serif`;
 
 export class FontPicker {

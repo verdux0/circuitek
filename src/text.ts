@@ -85,12 +85,7 @@ export function drawText(ctx: Ctx2D, t: TextProps, w: number): void {
 
 /** Small raster of the text for the viewport ghost and the layer thumbnail. */
 export function rasterText(t: TextProps, w: number, h: number, max = 1024): OffscreenCanvas {
-  const k = Math.min(1, max / Math.max(w, h));
-  const c = new OffscreenCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
-  const g = c.getContext('2d')!;
-  g.scale(c.width / w, c.height / h);
-  drawText(g, t, w);
-  return c;
+  return rasterTextAt(t, w, h, Math.min(1, max / Math.max(w, h)));
 }
 
 /** Raster of the text at `k` pixels per document pixel (GPU texture of a text layer). */
