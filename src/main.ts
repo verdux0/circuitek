@@ -237,8 +237,6 @@ try {
 }
 const screen = $<HTMLCanvasElement>('screen');
 const ctx = screen.getContext('2d', { willReadFrequently: false })!;
-engine.onBusy = (b) => $('busy').classList.toggle('on', b);
-
 engine.onLayerReady = () => requestRender();
 /** Adaptive preview resolution: grows when zooming in so the glitch stays sharp. */
 let previewMax = PREVIEW_MAX;
@@ -260,7 +258,7 @@ function requestRender(): void {
       return;
     }
     engine.setDocSize(doc.w, doc.h, previewMax);
-    engine.renderPreview(doc, null, ctx, showOriginal);
+    engine.renderPreview(doc, ctx, showOriginal);
     presents++;
     if (mediaUiDirty) syncMediaBar();
     syncAnimatedKnobs();
@@ -1120,7 +1118,7 @@ let legacyShots: { doc: DocState; thumb: string }[] = [];
 let projectList: ProjectMeta[] = [];
 
 async function thumbOf(d: DocState): Promise<string> {
-  const img = await engine.renderThumb(d, null);
+  const img = await engine.renderThumb(d);
   const c = document.createElement('canvas');
   c.width = img.width;
   c.height = img.height;
@@ -1421,7 +1419,7 @@ async function exportImage(type: 'image/png' | 'image/jpeg', d: DocState = doc):
   const msg = $('progress-msg');
   prog.hidden = false;
   try {
-    const { blob, w, h } = await engine.exportFull(d, null, type, (m) => (msg.textContent = `Renderizando · ${m}…`));
+    const { blob, w, h } = await engine.exportFull(d, type, (m) => (msg.textContent = `Renderizando · ${m}…`));
     download(blob, `circuitek-${Date.now().toString(36)}.${type === 'image/png' ? 'png' : 'jpg'}`);
     toast(`Exportado ${w}×${h} · ${(blob.size / 1e6).toFixed(1)} MB`);
   } catch (err) {
@@ -1499,7 +1497,7 @@ async function showVariants(): Promise<void> {
     return b;
   });
   for (let i = 0; i < cands.length; i++) {
-    const img = await engine.renderThumb(withTarget(cands[i]), null);
+    const img = await engine.renderThumb(withTarget(cands[i]));
     if (run !== variantRun) return;
     const c = cells[i].querySelector('canvas')!;
     c.width = img.width;
@@ -2480,7 +2478,7 @@ Object.assign(window, {
     renderOnce: () => {
       const pl = orderedPlayers()[0];
       if (pl) (pl as { stamp: number }).stamp++;
-      engine.renderPreview(doc, null, ctx, false);
+      engine.renderPreview(doc, ctx, false);
       const gl = engine.gl.gl;
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     },
@@ -2512,10 +2510,10 @@ Object.assign(window, {
     view: () => ({ zoom: viewport.zoom, x: viewport.stage.x(), y: viewport.stage.y(), preview: [engine.previewW, engine.previewH] }),
     getState: () => cloneState(cur()),
     setState: (s: unknown) => applyToTarget(sanitizeState(s)),
-    hash: async (s?: unknown) => hashPixels(await engine.renderPreviewPixels(s ? withTarget(sanitizeState(s)) : doc, null)),
+    hash: async (s?: unknown) => hashPixels(await engine.renderPreviewPixels(s ? withTarget(sanitizeState(s)) : doc)),
     /** Raw preview pixels as base64 (tests compare renders across browser sessions). */
     pixels: async () => {
-      const px = (await engine.renderPreviewPixels(doc, null)).data;
+      const px = (await engine.renderPreviewPixels(doc)).data;
       let bin = '';
       for (let i = 0; i < px.length; i += 0x8000) bin += String.fromCharCode(...px.subarray(i, i + 0x8000));
       return btoa(bin);
@@ -2524,14 +2522,14 @@ Object.assign(window, {
     gpuMemory: () => engine.memory,
     /** Full-resolution PNG export (what Exportar PNG writes: crop and effects included), as base64. */
     exportPng: async (scale = 1) => {
-      const r = await engine.exportFull(doc, null, 'image/png', () => {}, { scale });
+      const r = await engine.exportFull(doc, 'image/png', () => {}, { scale });
       const bytes = new Uint8Array(await r.blob.arrayBuffer());
       let bin = '';
       for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       return btoa(bin);
     },
     exportSize: async (type: 'image/png' | 'image/jpeg' = 'image/png') => {
-      const r = await engine.exportFull(doc, null, type);
+      const r = await engine.exportFull(doc, type);
       return { w: r.w, h: r.h, bytes: r.blob.size, original: [doc.w, doc.h] };
     },
     presetRoundTrip: () => parsePresetFile(JSON.stringify(toPresetFile('t', cur()))).state,

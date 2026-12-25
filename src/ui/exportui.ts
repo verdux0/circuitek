@@ -188,26 +188,6 @@ export class ExportUI {
     this.running?.abort();
   }
 
-  /** Main button: the default format and settings, no dialog. */
-  async runDefault(): Promise<boolean> {
-    if (this.running) return false;
-    const ov = document.getElementById('progress')!;
-    const msg = document.getElementById('progress-msg')!;
-    const bar = document.getElementById('progress-bar') as HTMLProgressElement | null;
-    ov.hidden = false;
-    try {
-      return await this.run(this.defaults, {
-        progress: (f, m) => {
-          msg.textContent = `${LABEL[this.defaults.format]} · ${m}…`;
-          if (bar) bar.value = f;
-        },
-      });
-    } finally {
-      ov.hidden = true;
-      if (bar) bar.value = 0;
-    }
-  }
-
   /* ------------------------------------ dialog ------------------------------------ */
 
   openDialog(format: ExportFormat): void {

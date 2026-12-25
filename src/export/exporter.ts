@@ -97,7 +97,7 @@ export class FrameSource {
         return r ? { ...r, noise: this.noise, loop: this.loop, liveOnly: false } : null;
       },
     };
-    this.renderer = host.engine.exportRenderer(provider);
+    this.renderer = host.engine.newRenderer(provider);
   }
 
   /** Opens a Mediabunny reader per video layer (exact frames); falls back to seeking the <video>. */
@@ -212,7 +212,7 @@ export function frameDiff(a: ImageData, b: ImageData): number {
 export async function exportStill(host: ExportHost, doc: DocState, s: ExportSettings, sink: SaveSink, progress: Progress, signal: AbortSignal): Promise<{ w: number; h: number; where: string }> {
   const jpg = s.format === 'jpg';
   // Stills of a video document: the frame on screen (the live provider reads the players).
-  const { blob, w, h } = await host.engine.exportFull(doc, null, jpg ? 'image/jpeg' : 'image/png', (m) => progress(0.5, `Renderizando · ${m}`), {
+  const { blob, w, h } = await host.engine.exportFull(doc, jpg ? 'image/jpeg' : 'image/png', (m) => progress(0.5, `Renderizando · ${m}`), {
     scale: jpg ? s.jpg.scale : s.png.scale,
     quality: s.jpg.quality / 100,
   });

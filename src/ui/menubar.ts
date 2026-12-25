@@ -81,12 +81,6 @@ export class MenuBar {
     return this.open !== null;
   }
 
-  /** Opens menu `id` (tests, shortcuts). */
-  openMenu(id: string): void {
-    const i = this.menus.findIndex((m) => m.id === id);
-    if (i >= 0) this.show(i, true);
-  }
-
   close(): void {
     if (!this.open) return;
     clearTimeout(this.subTimer);

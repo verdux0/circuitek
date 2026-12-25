@@ -50,7 +50,6 @@
 
   /* ---- shape ---- */
   --radius: 3px;              /* [ref] buttons, inputs */
-  --radius-l: 6px;            /* [ref] active tool: 0 6 6 0 */
   --btn-pad: 2px 5px 3px;     /* [ref] */
   --border: 1px;
   --focus-ring: 2px;
@@ -90,7 +89,7 @@
   --z-overlay: 30;
   --z-toast: 40;
 
-  /* ---- illustrations: CCD board, knobs, LEDs ---- */
+  /* ---- illustrations: CCD board, LEDs ---- */
   --pcb-board: #17603a;
   --pcb-board-hi: #23804c;
   --pcb-board-lo: #0f4527;
@@ -107,10 +106,6 @@
   --pcb-chip-label: #8b8a90;
   --pcb-label: #f2f1ea;
   --pcb-shadow: rgba(0, 0, 0, 0.4);
-  --knob-body: #5a5a5a;
-  --knob-body-hi: #6a6a6a;
-  --knob-cap: #8a8a8a;
-  --knob-tick: #9a9a9a;
   --led-off: #4a2a24;
   --led-on: #ff3b1f;
   --led-glow: rgba(255, 59, 31, 0.6);

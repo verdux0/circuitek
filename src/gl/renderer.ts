@@ -15,7 +15,7 @@ import {
  *     own effects                  → placed in document space (tmp) → glitch passes on the
  *                                    shared ping-pong pair → per-layer cache texture
  *     custom blend mode            → blend shader reads accumulator + layer, writes the other one
- *   global effects → passes over the accumulator → canvas
+ *   accumulator → canvas
  *
  * Layer styles (layerstyle.ts) are part of the layer and come BEFORE its glitch passes, so the
  * glitch also bends shadows and glows: inner effects are merged into the layer (FX_FRAG op 4);
@@ -109,8 +109,6 @@ export type LayerEncoder = (img: ImageData, p: EncParams, seed: number) => Promi
 
 export interface RenderJob {
   doc: DocState;
-  /** Effects over the whole composite (null = none). */
-  global: GlitchState | null;
   /** false = ignore per-layer effects (A/B view of the original). */
   layerFx: boolean;
   w: number;
@@ -773,7 +771,7 @@ export class GLRenderer {
         this.composite(entry.tex, l, job.doc, set, acc);
       } else this.drawLayer(l, ref, job, set, acc);
     }
-    this.finishGlobal(job, set, acc.cur);
+    this.present(job, set, acc.cur);
     this.sweep(job.doc, start);
   }
 
@@ -810,7 +808,7 @@ export class GLRenderer {
       } else this.drawLayer(l, ref, job, set, acc);
       if (stream) this.dropSource(ref.key);
     }
-    this.finishGlobal(job, set, acc.cur);
+    this.present(job, set, acc.cur);
     const img = this.readFb(null, job.w, job.h);
     this.sweep(job.doc, start);
     return img;
@@ -845,16 +843,12 @@ export class GLRenderer {
     this.composite(set.tmp.tex, l, job.doc, set, acc);
   }
 
-  private finishGlobal(job: RenderJob, set: TargetSet, acc: Target): void {
+  /** Copies the finished accumulator to the canvas. */
+  private present(job: RenderJob, set: TargetSet, acc: Target): void {
     // A live render may have resized the canvas while a final render was awaiting an encoder.
     if (this.canvas.width !== job.w) this.canvas.width = job.w;
     if (this.canvas.height !== job.h) this.canvas.height = job.h;
-    this.runPasses(job.global ? buildGpuPasses(job.global) : [], acc.tex, null, set);
-  }
-
-  /** Read the canvas back as top-down RGBA ImageData. */
-  readPixels(): ImageData {
-    return this.readFb(null, this.canvas.width, this.canvas.height);
+    this.runPasses([], acc.tex, null, set);
   }
 
   /** GPU memory held by caches and sources (approximate, bytes). */

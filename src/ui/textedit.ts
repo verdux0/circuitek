@@ -29,9 +29,6 @@ export class TextEditor {
   get isOpen(): boolean {
     return this.ta !== null;
   }
-  get editingId(): string | null {
-    return this.id;
-  }
 
   open(id: string, selectAll = false): void {
     const l = getLayer(this.host.doc(), id);
