@@ -16,8 +16,7 @@ import {
 } from './settings';
 import type { SaveSink } from './save';
 import { viewSize } from '../crop';
-import GifWorker from './gif.worker?worker&inline';
-import type { GifRequest, GifResponse } from './gif.worker';
+import { GifWriter } from './gifwriter';
 
 export interface ExportHost {
   engine: Engine;
@@ -275,100 +274,80 @@ async function bestLoopCut(src: FrameSource, dur: number, fps: number, signal: A
   return best;
 }
 
+/** The frames of a GIF and how they loop. */
+class GifFrames {
+  private constructor(private readonly src: FrameSource, readonly plan: GifPlan, private readonly loopFps: number, private readonly overlap: number) {
+    src.loop = plan.frames;
+  }
+  static async open(src: FrameSource, doc: DocState, info: DocInfo, s: ExportSettings, signal: AbortSignal, progress: Progress): Promise<GifFrames> {
+    let plan = planGif(doc, info, s);
+    if (plan.mode === 'trim') {
+      const duration = await bestLoopCut(src, plan.duration, s.gif.fps, signal, progress);
+      plan = { ...planGif(doc, info, { ...s, gif: { ...s.gif, duration } }), duration };
+    }
+    return new GifFrames(src, plan, s.gif.fps, plan.mode === 'crossfade' ? plan.duration * s.gif.overlap : 0);
+  }
+  async at(i: number): Promise<ImageData> {
+    const { mode, frames, duration } = this.plan;
+    if (mode === 'generated') return this.src.renderAt(0, i % frames);
+    const smp = loopSample(mode, i, frames, this.loopFps, duration, this.overlap);
+    const a = await this.src.renderAt(smp.t, i);
+    if (smp.t2 === undefined || smp.alpha >= 1) return a;
+    // Both samples of a crossfade share the output frame's noise index.
+    return mixFrames(a, await this.src.renderAt(smp.t2, i), smp.alpha);
+  }
+}
+
+/** Pixels for a global palette, from frames spread over the whole loop; the frames are kept to be reused. */
+async function samplePixels(frames: GifFrames, transparent: boolean, signal: AbortSignal, progress: Progress): Promise<{ pixels: Uint8Array<ArrayBuffer>; rendered: Map<number, ImageData> }> {
+  const { frames: n, w, h } = frames.plan;
+  const count = Math.min(8, n);
+  const picks = [...new Set(Array.from({ length: count }, (_, k) => Math.floor((k * n) / count)))];
+  const rendered = new Map<number, ImageData>();
+  const px: number[] = [];
+  const every = Math.max(1, Math.floor((w * h * picks.length) / 250000));
+  for (const [k, i] of picks.entries()) {
+    check(signal);
+    const img = await frames.at(i);
+    rendered.set(i, img);
+    // Transparent document: the palette is made from the visible pixels only.
+    for (let p = 0; p < img.data.length; p += 4 * every) if (!transparent || img.data[p + 3] >= 128) px.push(img.data[p], img.data[p + 1], img.data[p + 2], 255);
+    progress(0.1 + 0.1 * ((k + 1) / picks.length), 'Calculando la paleta');
+    await tick();
+  }
+  return { pixels: new Uint8Array(px), rendered };
+}
+
 export async function exportGif(host: ExportHost, doc: DocState, s: ExportSettings, sink: SaveSink, progress: Progress, signal: AbortSignal): Promise<{ w: number; h: number; frames: number; where: string; fps: number }> {
   const info = docInfo(doc, host.players);
   if (!info.media && !info.generated) throw new Error('No hay nada animado: añade una capa con efectos o importa un vídeo / GIF');
-  let plan = planGif(doc, info, s);
-  const src = new FrameSource(host, doc, plan.w, plan.h);
-  const worker = new GifWorker() as Worker;
-  const fail = (m: string) => new Error(`GIF: ${m}`);
-  let workerError: Error | null = null;
-  // Worker replies, in order: palette, then one chunk per frame, then done.
-  const queue: GifResponse[] = [];
-  let wake: (() => void) | null = null;
-  worker.onmessage = (e: MessageEvent<GifResponse>) => {
-    if (e.data.type === 'error') workerError = fail(e.data.message);
-    queue.push(e.data);
-    wake?.();
-  };
-  worker.onerror = (e) => {
-    workerError = fail(e.message || 'el worker falló');
-    wake?.();
-  };
-  const next = async <T extends GifResponse['type']>(type: T): Promise<Extract<GifResponse, { type: T }>> => {
-    for (;;) {
-      if (workerError) throw workerError;
-      check(signal);
-      const i = queue.findIndex((m) => m.type === type);
-      if (i >= 0) return queue.splice(i, 1)[0] as Extract<GifResponse, { type: T }>;
-      await new Promise<void>((r) => {
-        wake = r;
-        signal.addEventListener('abort', () => r(), { once: true });
-      });
-      wake = null;
-    }
-  };
-  const post = (m: GifRequest, transfer: Transferable[] = []) => worker.postMessage(m, transfer);
+  const { w, h } = planGif(doc, info, s);
+  const src = new FrameSource(host, doc, w, h);
+  let gif: GifWriter | null = null;
   try {
+    gif = new GifWriter((bytes) => sink.write(bytes), signal);
     progress(0, 'Preparando');
     await src.init();
     check(signal);
-    let dur = plan.duration;
-    if (plan.mode === 'trim') {
-      dur = await bestLoopCut(src, plan.duration, s.gif.fps, signal, progress);
-      plan = planGif(doc, info, { ...s, gif: { ...s.gif, duration: dur } });
-    }
-    const n = plan.frames;
-    src.loop = n;
-    const overlap = plan.mode === 'crossfade' ? dur * s.gif.overlap : 0;
-    const frameAt = async (i: number): Promise<ImageData> => {
-      if (plan.mode === 'generated') return src.renderAt(0, i % n);
-      const smp = loopSample(plan.mode as LoopMode, i, n, s.gif.fps, dur, overlap);
-      const a = await src.renderAt(smp.t, i);
-      if (smp.t2 === undefined || smp.alpha >= 1) return a;
-      // Both samples of a crossfade share the output frame's noise index.
-      return mixFrames(a, await src.renderAt(smp.t2, i), smp.alpha);
-    };
-
-    // Global palette from frames spread over the whole loop (kept for reuse below).
-    const clear = !!doc.transparent;
-    const sampleIdx = [...new Set(Array.from({ length: Math.min(8, n) }, (_, k) => Math.floor((k * n) / Math.min(8, n))))];
-    const cache = new Map<number, ImageData>();
-    const px: number[] = [];
-    const per = Math.max(1, Math.floor((plan.w * plan.h * sampleIdx.length) / 250000));
-    for (const [k, i] of sampleIdx.entries()) {
-      check(signal);
-      const img = await frameAt(i);
-      cache.set(i, img);
-      // Transparent document: the palette is made from the visible pixels only.
-      for (let p = 0; p < img.data.length; p += 4 * per) if (!clear || img.data[p + 3] >= 128) px.push(img.data[p], img.data[p + 1], img.data[p + 2], 255);
-      progress(0.1 + 0.1 * ((k + 1) / sampleIdx.length), 'Calculando la paleta');
-      await tick();
-    }
-    const samples = new Uint8Array(px).buffer;
-    post({ type: 'palette', samples, colors: s.gif.colors, transparent: clear }, [samples]);
-    const { palette } = await next('palette');
-    post({ type: 'start', w: plan.w, h: plan.h, palette, repeat: s.gif.repeat, dither: s.gif.dither, transparent: clear });
-
+    const frames = await GifFrames.open(src, doc, info, s, signal, progress);
+    const { frames: n, delays, fps } = frames.plan;
+    const transparent = !!doc.transparent;
+    const { pixels, rendered } = await samplePixels(frames, transparent, signal, progress);
+    const { colors, dither, repeat } = s.gif;
+    gif.start({ w, h, palette: await gif.palette(pixels, colors, transparent), dither, transparent, repeat });
+    // The next frames are rendered while the workers dither and write the previous ones.
     for (let i = 0; i < n; i++) {
       check(signal);
-      const img = cache.get(i) ?? (await frameAt(i));
-      cache.delete(i);
-      const buf = img.data.buffer as ArrayBuffer;
-      post({ type: 'frame', buf, delayCs: plan.delays[i] }, [buf]);
-      // One frame in flight: render the next one while the worker encodes this one.
-      const chunk = await next('chunk');
-      await sink.write(new Uint8Array(chunk.bytes));
-      progress(0.2 + 0.8 * ((i + 1) / n), `Fotograma ${i + 1} / ${n}`);
+      const img = rendered.get(i) ?? (await frames.at(i));
+      rendered.delete(i);
+      await gif.add(img, delays[i], () => progress(0.2 + 0.8 * ((i + 1) / n), `Fotograma ${i + 1} / ${n}`));
       await tick();
     }
-    post({ type: 'finish' });
-    await sink.write(new Uint8Array((await next('chunk')).bytes));
-    await next('done');
+    await gif.finish();
     check(signal);
-    return { w: plan.w, h: plan.h, frames: n, fps: plan.fps, where: await sink.finish('image/gif') };
+    return { w, h, frames: n, fps, where: await sink.finish('image/gif') };
   } finally {
-    worker.terminate();
+    await gif?.dispose();
     src.dispose();
   }
 }
