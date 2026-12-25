@@ -19,7 +19,7 @@ const TITLES = {
 export const flat = (s) => s.replace(/\s+/g, ' ').trim();
 
 /** Separates the notice of a font from its licence file, so equal licences give equal texts. */
-export function splitLicense(file) {
+function splitLicense(file) {
   const t = file.replace(/\r\n?/g, '\n').trim();
   // OFL: the notice is the first paragraph (which may repeat this sentence at its end).
   const ofl = t.search(/^This Font Software is licensed under the SIL Open Font License/m);
