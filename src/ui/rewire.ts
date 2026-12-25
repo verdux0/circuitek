@@ -24,7 +24,7 @@ const PIN_POS: Record<Pin, [number, number]> = {
   TG: [444, 82], AB: [444, 150], HCLK: [444, 218],
 };
 
-export function cablePath(a: Pin, b: Pin): string {
+function cablePath(a: Pin, b: Pin): string {
   const [x1, y1] = PIN_POS[a];
   const [x2, y2] = PIN_POS[b];
   const sa = PIN_INFO[a].side;

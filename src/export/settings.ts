@@ -5,13 +5,13 @@
 import { asRecord, numberIn, oneOf } from '../validate';
 
 export type ExportFormat = 'png' | 'jpg' | 'gif' | 'mp4';
-export const FORMATS: ExportFormat[] = ['png', 'jpg', 'gif', 'mp4'];
+const FORMATS: ExportFormat[] = ['png', 'jpg', 'gif', 'mp4'];
 
 export type Dither = 'none' | 'bayer' | 'floyd';
 /** How a GIF made from video closes its loop. */
 export type LoopMode = 'crossfade' | 'pingpong' | 'trim';
 export type Mp4Quality = 'low' | 'medium' | 'high';
-export type SaveMode = 'download' | 'folder';
+type SaveMode = 'download' | 'folder';
 
 export interface ExportSettings {
   format: ExportFormat;
@@ -171,7 +171,7 @@ export interface GifTiming {
 }
 
 /** Browsers turn delays ≤ 1 cs into 10 cs: 2 cs (50 fps) is the fastest reliable GIF. */
-export const GIF_MIN_DELAY = 2;
+const GIF_MIN_DELAY = 2;
 
 /**
  * Delays for n frames at `fps`. Whole centiseconds when 100/fps is an integer; otherwise
@@ -254,7 +254,7 @@ export function estimateGifBytes(w: number, h: number, frames: number, colors: n
   return Math.round(w * h * frames * (bits / 8) * k + frames * 30 + 800);
 }
 
-export const MP4_BPP: Record<Mp4Quality, number> = { low: 0.05, medium: 0.1, high: 0.2 };
+const MP4_BPP: Record<Mp4Quality, number> = { low: 0.05, medium: 0.1, high: 0.2 };
 
 /** H.264 bitrate (bits/s) for a size, rate and quality (bits per pixel per frame). */
 export function mp4Bitrate(w: number, h: number, fps: number, q: Mp4Quality): number {

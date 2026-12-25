@@ -36,7 +36,7 @@ export interface ExportUiHost extends ExportHost {
 const STORE_KEY = 'circuitek:export';
 const LABEL: Record<ExportFormat, string> = { png: 'PNG', jpg: 'JPG', gif: 'GIF', mp4: 'MP4' };
 /** Hard cap for animated exports (frames). */
-export const MAX_FRAMES = 3600;
+const MAX_FRAMES = 3600;
 const WARN_FRAMES = 1500;
 const WARN_GIF_BYTES = 40e6;
 

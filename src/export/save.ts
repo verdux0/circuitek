@@ -71,7 +71,7 @@ async function exists(dir: FileSystemDirectoryHandle, name: string): Promise<boo
 }
 
 /** "name.ext", or "name (2).ext"… so an export never overwrites an existing file. */
-export async function freeName(dir: FileSystemDirectoryHandle, name: string): Promise<string> {
+async function freeName(dir: FileSystemDirectoryHandle, name: string): Promise<string> {
   if (!(await exists(dir, name))) return name;
   const dot = name.lastIndexOf('.');
   const base = dot > 0 ? name.slice(0, dot) : name;

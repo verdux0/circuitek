@@ -9,7 +9,7 @@
  * - Keyboard: ← → between menus, ↑ ↓ Home End inside, Enter / Space choose, Esc closes.
  * Entries are built when the menu opens, so their state (disabled, ✓) is always current.
  */
-export interface MenuItemDef {
+interface MenuItemDef {
   label: string;
   /** Shortcut on the right, in grey. */
   keys?: string;

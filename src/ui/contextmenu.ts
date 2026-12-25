@@ -9,7 +9,7 @@
  */
 import { ico } from './icons';
 
-export interface MenuItem {
+interface MenuItem {
   label: string;
   icon?: string;
   /** Shortcut shown on the right (informative). */

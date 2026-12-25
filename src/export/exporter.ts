@@ -188,7 +188,7 @@ export class FrameSource {
 }
 
 /** Mixes two frames: a·A + (1−a)·B (crossfade loops). */
-export function mixFrames(a: ImageData, b: ImageData, alpha: number): ImageData {
+function mixFrames(a: ImageData, b: ImageData, alpha: number): ImageData {
   const out = new Uint8ClampedArray(a.data.length);
   const k = Math.min(1, Math.max(0, alpha));
   for (let i = 0; i < out.length; i++) out[i] = a.data[i] * k + b.data[i] * (1 - k);
@@ -196,7 +196,7 @@ export function mixFrames(a: ImageData, b: ImageData, alpha: number): ImageData 
 }
 
 /** Mean absolute difference between frames (0..255) on a sparse grid. */
-export function frameDiff(a: ImageData, b: ImageData): number {
+function frameDiff(a: ImageData, b: ImageData): number {
   let s = 0;
   let n = 0;
   const step = Math.max(4, Math.floor(a.data.length / 4 / 20000)) * 4;

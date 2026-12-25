@@ -16,7 +16,7 @@
 import { countGifFrames } from '../media/gifblocks';
 
 export const API_ORIGIN = 'https://gifcities.archive.org';
-export const API_PATH = '/api/v1/gifsearch';
+const API_PATH = '/api/v1/gifsearch';
 export const BLOB_PREFIX = 'https://blob.gifcities.org/gifcities/';
 export const SITE_URL = 'https://gifcities.org/';
 
@@ -32,7 +32,7 @@ export const LIMIT_MAX = 1200;
 /** Results revealed at a time (each thumbnail is a whole GIF, so fewer at once = lighter). */
 export const PAGE = 24;
 /** Searches kept in memory (repeating one, or going back to it, needs no request). */
-export const CACHE_SIZE = 20;
+const CACHE_SIZE = 20;
 
 /** Next `limit` to ask for once the current results run low: ×4 (300 → 1200), capped at LIMIT_MAX. */
 export function nextLimit(limit: number): number {
@@ -83,13 +83,13 @@ export class SearchCache {
 export const mayHaveMore = (e: Pick<SearchEntry, 'limit' | 'lastBatch'>): boolean => e.lastBatch >= e.limit && e.limit < LIMIT_MAX;
 
 export const MAX_GIF_BYTES = 10 * 1024 * 1024;
-export const MAX_GIF_FRAMES = 600;
-export const MAX_GIF_SIDE = 2048;
+const MAX_GIF_FRAMES = 600;
+const MAX_GIF_SIDE = 2048;
 export const SEARCH_TIMEOUT = 20000;
 /** How long the Worker may take before the old API is used instead. */
 export const WORKER_TIMEOUT = 6000;
-export const DOWNLOAD_TIMEOUT = 30000;
-export const MAX_QUERY = 100;
+const DOWNLOAD_TIMEOUT = 30000;
+const MAX_QUERY = 100;
 
 export interface GifResult {
   checksum: string;

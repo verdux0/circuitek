@@ -4,7 +4,7 @@
  * installed on the computer (Local Font Access API, Chromium) or a font file chosen by the user.
  */
 
-export type Align = 'left' | 'center' | 'right';
+type Align = 'left' | 'center' | 'right';
 
 export interface TextProps {
   content: string;
@@ -72,7 +72,7 @@ export function measureText(t: TextProps, ctx?: Ctx2D): { w: number; h: number }
 }
 
 /** Draws the text block in local coordinates (0..w, 0..h). */
-export function drawText(ctx: Ctx2D, t: TextProps, w: number): void {
+function drawText(ctx: Ctx2D, t: TextProps, w: number): void {
   const pad = textPadding(t);
   const lh = t.size * t.lineHeight;
   ctx.font = cssFont(t);
@@ -115,7 +115,7 @@ export async function queryLocalFamilies(): Promise<string[] | null> {
 }
 
 /** Largest user font file accepted (bytes). */
-export const MAX_USER_FONT = 15 * 1024 * 1024;
+const MAX_USER_FONT = 15 * 1024 * 1024;
 
 /**
  * Registers a .ttf / .otf / .woff / .woff2 file as a new family (the browser sanitizes it

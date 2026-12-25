@@ -40,7 +40,7 @@ export interface MediaPlayer extends Transport {
   dispose(): void;
 }
 
-export class MediaError2 extends Error {}
+class MediaError2 extends Error {}
 
 /* ------------------------------------ video ------------------------------------ */
 
@@ -400,9 +400,9 @@ export class VideoPlayer implements MediaPlayer {
 /* ------------------------------------- GIF ------------------------------------- */
 
 /** Decoded frames kept in memory at most (bytes, RGBA). Above it: decoded on demand (ImageDecoder) or downscaled (fallback). */
-export const GIF_FRAME_BUDGET = 192 * 1024 * 1024;
+const GIF_FRAME_BUDGET = 192 * 1024 * 1024;
 /** Browsers treat delays ≤ 10 ms as 100 ms; so do we. */
-export const gifDelay = (ms: number): number => (ms > 10 ? ms : 100);
+const gifDelay = (ms: number): number => (ms > 10 ? ms : 100);
 
 interface FrameSrc {
   count: number;

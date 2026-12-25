@@ -24,7 +24,7 @@ import {
 } from '../fontlib';
 import { escapeHtml } from './dom';
 
-export type PickKind = 'lib' | 'system' | 'local' | 'user';
+type PickKind = 'lib' | 'system' | 'local' | 'user';
 export interface PickItem {
   /** Stable key: the catalog id, or "<kind>:<family>". Stored as the layer's fontId. */
   key: string;

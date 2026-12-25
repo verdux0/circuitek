@@ -54,7 +54,7 @@ export function jumpHold(speed: number): number {
  * result is clamped / snapped to [min, max] / step.
  */
 /** Parpadeo moves parameters less than the other modes: it is noise, not a gesture. */
-export const FLICKER_SCALE = 0.4;
+const FLICKER_SCALE = 0.4;
 
 export function paramAt(mode: 'flicker' | 'drift' | 'jumps', seed: number, salt: number, i: number, n: number, base: number,
   min: number, max: number, step: number, intensity: number, speed: number): number {

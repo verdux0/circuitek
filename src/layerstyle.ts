@@ -45,7 +45,7 @@ export interface ShadowFx extends FxBase {
   size: number;
 }
 
-export interface DropShadowFx extends ShadowFx {
+interface DropShadowFx extends ShadowFx {
   /** «La capa recorta la sombra»: the shadow is hidden under the layer itself. */
   knockout: boolean;
 }

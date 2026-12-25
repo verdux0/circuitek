@@ -9,7 +9,7 @@ import type { EncParams } from '../model';
  * own, so one bad byte smears a band instead of flooding the whole frame. Strips and
  * corruption counts are relative to the image, so preview, thumbnails and export match.
  */
-export async function jpegGlitch(img: ImageData, p: EncParams, seed: number): Promise<ImageData> {
+async function jpegGlitch(img: ImageData, p: EncParams, seed: number): Promise<ImageData> {
   const { width: w, height: h } = img;
   const rng = mulberry32(seed);
   const cv = new OffscreenCanvas(w, h);

@@ -117,7 +117,7 @@ export interface RenderJob {
 
 const BLEND_INDEX = new Map(BLENDS.map(([v], i) => [v as string, i]));
 /** Default budget for per-layer caches (bytes, RGBA8). */
-export const CACHE_BUDGET = 256 * 1024 * 1024;
+const CACHE_BUDGET = 256 * 1024 * 1024;
 
 export function layerHasFx(l: Layer): boolean {
   return (!!l.fx && (buildGpuPasses(l.fx).length > 0 || encParams(l.fx) !== null)) || styleActive(l.style);

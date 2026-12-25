@@ -12,7 +12,7 @@
  * unit-tested.
  */
 
-export interface FontFile {
+interface FontFile {
   subset: string;
   file: string;
   bytes: number;
@@ -161,7 +161,7 @@ export function pushRecent(list: readonly string[], id: string, max = 12): strin
 /* ------------------------------------ catalog + registry ------------------------------------ */
 
 const base = (): string => (typeof document !== 'undefined' ? document.baseURI : 'http://localhost/');
-export const fontUrl = (rel: string): string => new URL(`fonts/${rel}`, base()).href;
+const fontUrl = (rel: string): string => new URL(`fonts/${rel}`, base()).href;
 
 let catalogP: Promise<FontCatalog | null> | null = null;
 let catalog: FontCatalog | null = null;

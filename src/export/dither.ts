@@ -40,7 +40,7 @@ function makeNearest(palette: Palette): (r: number, g: number, b: number) => num
 }
 
 /** Typical distance between palette colors: the Bayer threshold is scaled to it. */
-export function paletteSpread(colors: number): number {
+function paletteSpread(colors: number): number {
   return 255 / Math.max(1, Math.cbrt(Math.max(2, colors)) - 1);
 }
 

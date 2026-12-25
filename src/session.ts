@@ -9,7 +9,7 @@
 import { createStore, del, get, keys, set, type UseStore } from 'idb-keyval';
 import type { DocState } from './doc';
 
-export interface SavedShot {
+interface SavedShot {
   doc: DocState;
   thumb: string;
 }

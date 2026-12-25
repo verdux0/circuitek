@@ -12,11 +12,11 @@ import { extractRect, viewSize } from './crop';
 export const PREVIEW_MAX = 1280;
 /** Upper bound for the adaptive preview resolution when zoomed in. */
 export const PREVIEW_MAX_ZOOMED = 4096;
-export const THUMB_MAX = 320;
+const THUMB_MAX = 320;
 /** Hard cap for the document (megapixels) to keep exports within memory. */
 export const MAX_MEGAPIXELS = 48;
 
-export function fitSize(w: number, h: number, max: number): [number, number] {
+function fitSize(w: number, h: number, max: number): [number, number] {
   const k = Math.min(1, max / Math.max(w, h));
   return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
 }

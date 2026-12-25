@@ -20,7 +20,7 @@ export interface Block {
   collapsed?: boolean;
 }
 
-export interface Column {
+interface Column {
   id: string;
   side: 'left' | 'right';
   /** Width in px. */

@@ -70,7 +70,7 @@ export interface Layer {
  * «Movimiento»), which starts paused on the base state. Older documents stored an `animate`
  * switch per layer; it is ignored on load.
  */
-export interface LayerMedia {
+interface LayerMedia {
   kind: 'video' | 'gif';
 }
 
@@ -204,7 +204,7 @@ export function fromLinear(a: number, b: number, c: number, d: number, flipX: bo
 }
 
 /** Scale that makes a w×h box fit inside (contain) or cover the document. */
-export function fitScale(d: DocState, w: number, h: number, mode: 'contain' | 'cover'): number {
+function fitScale(d: DocState, w: number, h: number, mode: 'contain' | 'cover'): number {
   const kx = d.w / w;
   const ky = d.h / h;
   return mode === 'contain' ? Math.min(kx, ky) : Math.max(kx, ky);
