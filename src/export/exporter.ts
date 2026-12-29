@@ -16,8 +16,7 @@ import {
 } from './settings';
 import type { SaveSink } from './save';
 import { viewSize } from '../crop';
-import GifWorker from './gif.worker?worker&inline';
-import type { GifRequest, GifResponse } from './gif.worker';
+import { GifWriter } from './gifwriter';
 
 export interface ExportHost {
   engine: Engine;
@@ -52,15 +51,23 @@ export interface DocInfo {
   generated: boolean;
   /** Longest media duration (s), 0 without media. */
   duration: number;
+  /** Highest data rate among the videos (bits per pixel per second), 0 without videos. */
+  videoRate: number;
 }
 
-export function docInfo(doc: DocState, players: Map<string, MediaPlayer>): DocInfo {
+/** Bits per pixel per second of a video file (its audio included: a small part). */
+function fileRate(file: Blob | undefined, p: MediaPlayer): number {
+  return file && p.duration > 0 ? (file.size * 8) / (p.duration * p.w * p.h) : 0;
+}
+
+export function docInfo(doc: DocState, { players, blobFor }: Pick<ExportHost, 'players' | 'blobFor'>): DocInfo {
   const vis = doc.layers.filter((l) => l.visible && l.opacity > 0);
   const media = vis.filter((l) => l.media && players.has(l.src));
   return {
     media: media.length > 0,
     generated: vis.some((l) => !l.media && !!l.fx),
     duration: Math.max(0, ...media.map((l) => players.get(l.src)!.duration || 0)),
+    videoRate: Math.max(0, ...media.filter((l) => l.media!.kind === 'video').map((l) => fileRate(blobFor(l.src), players.get(l.src)!))),
   };
 }
 
@@ -97,7 +104,7 @@ export class FrameSource {
         return r ? { ...r, noise: this.noise, loop: this.loop, liveOnly: false } : null;
       },
     };
-    this.renderer = host.engine.exportRenderer(provider);
+    this.renderer = host.engine.newRenderer(provider);
   }
 
   /** Opens a Mediabunny reader per video layer (exact frames); falls back to seeking the <video>. */
@@ -188,7 +195,7 @@ export class FrameSource {
 }
 
 /** Mixes two frames: a·A + (1−a)·B (crossfade loops). */
-export function mixFrames(a: ImageData, b: ImageData, alpha: number): ImageData {
+function mixFrames(a: ImageData, b: ImageData, alpha: number): ImageData {
   const out = new Uint8ClampedArray(a.data.length);
   const k = Math.min(1, Math.max(0, alpha));
   for (let i = 0; i < out.length; i++) out[i] = a.data[i] * k + b.data[i] * (1 - k);
@@ -196,7 +203,7 @@ export function mixFrames(a: ImageData, b: ImageData, alpha: number): ImageData 
 }
 
 /** Mean absolute difference between frames (0..255) on a sparse grid. */
-export function frameDiff(a: ImageData, b: ImageData): number {
+function frameDiff(a: ImageData, b: ImageData): number {
   let s = 0;
   let n = 0;
   const step = Math.max(4, Math.floor(a.data.length / 4 / 20000)) * 4;
@@ -212,7 +219,7 @@ export function frameDiff(a: ImageData, b: ImageData): number {
 export async function exportStill(host: ExportHost, doc: DocState, s: ExportSettings, sink: SaveSink, progress: Progress, signal: AbortSignal): Promise<{ w: number; h: number; where: string }> {
   const jpg = s.format === 'jpg';
   // Stills of a video document: the frame on screen (the live provider reads the players).
-  const { blob, w, h } = await host.engine.exportFull(doc, null, jpg ? 'image/jpeg' : 'image/png', (m) => progress(0.5, `Renderizando · ${m}`), {
+  const { blob, w, h } = await host.engine.exportFull(doc, jpg ? 'image/jpeg' : 'image/png', (m) => progress(0.5, `Renderizando · ${m}`), {
     scale: jpg ? s.jpg.scale : s.png.scale,
     quality: s.jpg.quality / 100,
   });
@@ -275,100 +282,80 @@ async function bestLoopCut(src: FrameSource, dur: number, fps: number, signal: A
   return best;
 }
 
-export async function exportGif(host: ExportHost, doc: DocState, s: ExportSettings, sink: SaveSink, progress: Progress, signal: AbortSignal): Promise<{ w: number; h: number; frames: number; where: string; fps: number }> {
-  const info = docInfo(doc, host.players);
-  if (!info.media && !info.generated) throw new Error('No hay nada animado: añade una capa con efectos o importa un vídeo / GIF');
-  let plan = planGif(doc, info, s);
-  const src = new FrameSource(host, doc, plan.w, plan.h);
-  const worker = new GifWorker() as Worker;
-  const fail = (m: string) => new Error(`GIF: ${m}`);
-  let workerError: Error | null = null;
-  // Worker replies, in order: palette, then one chunk per frame, then done.
-  const queue: GifResponse[] = [];
-  let wake: (() => void) | null = null;
-  worker.onmessage = (e: MessageEvent<GifResponse>) => {
-    if (e.data.type === 'error') workerError = fail(e.data.message);
-    queue.push(e.data);
-    wake?.();
-  };
-  worker.onerror = (e) => {
-    workerError = fail(e.message || 'el worker falló');
-    wake?.();
-  };
-  const next = async <T extends GifResponse['type']>(type: T): Promise<Extract<GifResponse, { type: T }>> => {
-    for (;;) {
-      if (workerError) throw workerError;
-      check(signal);
-      const i = queue.findIndex((m) => m.type === type);
-      if (i >= 0) return queue.splice(i, 1)[0] as Extract<GifResponse, { type: T }>;
-      await new Promise<void>((r) => {
-        wake = r;
-        signal.addEventListener('abort', () => r(), { once: true });
-      });
-      wake = null;
+/** The frames of a GIF and how they loop. */
+class GifFrames {
+  private constructor(private readonly src: FrameSource, readonly plan: GifPlan, private readonly loopFps: number, private readonly overlap: number) {
+    src.loop = plan.frames;
+  }
+  static async open(src: FrameSource, doc: DocState, info: DocInfo, s: ExportSettings, signal: AbortSignal, progress: Progress): Promise<GifFrames> {
+    let plan = planGif(doc, info, s);
+    if (plan.mode === 'trim') {
+      const duration = await bestLoopCut(src, plan.duration, s.gif.fps, signal, progress);
+      plan = { ...planGif(doc, info, { ...s, gif: { ...s.gif, duration } }), duration };
     }
-  };
-  const post = (m: GifRequest, transfer: Transferable[] = []) => worker.postMessage(m, transfer);
+    return new GifFrames(src, plan, s.gif.fps, plan.mode === 'crossfade' ? plan.duration * s.gif.overlap : 0);
+  }
+  async at(i: number): Promise<ImageData> {
+    const { mode, frames, duration } = this.plan;
+    if (mode === 'generated') return this.src.renderAt(0, i % frames);
+    const smp = loopSample(mode, i, frames, this.loopFps, duration, this.overlap);
+    const a = await this.src.renderAt(smp.t, i);
+    if (smp.t2 === undefined || smp.alpha >= 1) return a;
+    // Both samples of a crossfade share the output frame's noise index.
+    return mixFrames(a, await this.src.renderAt(smp.t2, i), smp.alpha);
+  }
+}
+
+/** Pixels for a global palette, from frames spread over the whole loop; the frames are kept to be reused. */
+async function samplePixels(frames: GifFrames, transparent: boolean, signal: AbortSignal, progress: Progress): Promise<{ pixels: Uint8Array<ArrayBuffer>; rendered: Map<number, ImageData> }> {
+  const { frames: n, w, h } = frames.plan;
+  const count = Math.min(8, n);
+  const picks = [...new Set(Array.from({ length: count }, (_, k) => Math.floor((k * n) / count)))];
+  const rendered = new Map<number, ImageData>();
+  const px: number[] = [];
+  const every = Math.max(1, Math.floor((w * h * picks.length) / 250000));
+  for (const [k, i] of picks.entries()) {
+    check(signal);
+    const img = await frames.at(i);
+    rendered.set(i, img);
+    // Transparent document: the palette is made from the visible pixels only.
+    for (let p = 0; p < img.data.length; p += 4 * every) if (!transparent || img.data[p + 3] >= 128) px.push(img.data[p], img.data[p + 1], img.data[p + 2], 255);
+    progress(0.1 + 0.1 * ((k + 1) / picks.length), 'Calculando la paleta');
+    await tick();
+  }
+  return { pixels: new Uint8Array(px), rendered };
+}
+
+export async function exportGif(host: ExportHost, doc: DocState, s: ExportSettings, sink: SaveSink, progress: Progress, signal: AbortSignal): Promise<{ w: number; h: number; frames: number; where: string; fps: number }> {
+  const info = docInfo(doc, host);
+  if (!info.media && !info.generated) throw new Error('No hay nada animado: añade una capa con efectos o importa un vídeo / GIF');
+  const { w, h } = planGif(doc, info, s);
+  const src = new FrameSource(host, doc, w, h);
+  let gif: GifWriter | null = null;
   try {
+    gif = new GifWriter((bytes) => sink.write(bytes), signal);
     progress(0, 'Preparando');
     await src.init();
     check(signal);
-    let dur = plan.duration;
-    if (plan.mode === 'trim') {
-      dur = await bestLoopCut(src, plan.duration, s.gif.fps, signal, progress);
-      plan = planGif(doc, info, { ...s, gif: { ...s.gif, duration: dur } });
-    }
-    const n = plan.frames;
-    src.loop = n;
-    const overlap = plan.mode === 'crossfade' ? dur * s.gif.overlap : 0;
-    const frameAt = async (i: number): Promise<ImageData> => {
-      if (plan.mode === 'generated') return src.renderAt(0, i % n);
-      const smp = loopSample(plan.mode as LoopMode, i, n, s.gif.fps, dur, overlap);
-      const a = await src.renderAt(smp.t, i);
-      if (smp.t2 === undefined || smp.alpha >= 1) return a;
-      // Both samples of a crossfade share the output frame's noise index.
-      return mixFrames(a, await src.renderAt(smp.t2, i), smp.alpha);
-    };
-
-    // Global palette from frames spread over the whole loop (kept for reuse below).
-    const clear = !!doc.transparent;
-    const sampleIdx = [...new Set(Array.from({ length: Math.min(8, n) }, (_, k) => Math.floor((k * n) / Math.min(8, n))))];
-    const cache = new Map<number, ImageData>();
-    const px: number[] = [];
-    const per = Math.max(1, Math.floor((plan.w * plan.h * sampleIdx.length) / 250000));
-    for (const [k, i] of sampleIdx.entries()) {
-      check(signal);
-      const img = await frameAt(i);
-      cache.set(i, img);
-      // Transparent document: the palette is made from the visible pixels only.
-      for (let p = 0; p < img.data.length; p += 4 * per) if (!clear || img.data[p + 3] >= 128) px.push(img.data[p], img.data[p + 1], img.data[p + 2], 255);
-      progress(0.1 + 0.1 * ((k + 1) / sampleIdx.length), 'Calculando la paleta');
-      await tick();
-    }
-    const samples = new Uint8Array(px).buffer;
-    post({ type: 'palette', samples, colors: s.gif.colors, transparent: clear }, [samples]);
-    const { palette } = await next('palette');
-    post({ type: 'start', w: plan.w, h: plan.h, palette, repeat: s.gif.repeat, dither: s.gif.dither, transparent: clear });
-
+    const frames = await GifFrames.open(src, doc, info, s, signal, progress);
+    const { frames: n, delays, fps } = frames.plan;
+    const transparent = !!doc.transparent;
+    const { pixels, rendered } = await samplePixels(frames, transparent, signal, progress);
+    const { colors, dither, repeat } = s.gif;
+    gif.start({ w, h, palette: await gif.palette(pixels, colors, transparent), dither, transparent, repeat });
+    // The next frames are rendered while the workers dither and write the previous ones.
     for (let i = 0; i < n; i++) {
       check(signal);
-      const img = cache.get(i) ?? (await frameAt(i));
-      cache.delete(i);
-      const buf = img.data.buffer as ArrayBuffer;
-      post({ type: 'frame', buf, delayCs: plan.delays[i] }, [buf]);
-      // One frame in flight: render the next one while the worker encodes this one.
-      const chunk = await next('chunk');
-      await sink.write(new Uint8Array(chunk.bytes));
-      progress(0.2 + 0.8 * ((i + 1) / n), `Fotograma ${i + 1} / ${n}`);
+      const img = rendered.get(i) ?? (await frames.at(i));
+      rendered.delete(i);
+      await gif.add(img, delays[i], () => progress(0.2 + 0.8 * ((i + 1) / n), `Fotograma ${i + 1} / ${n}`));
       await tick();
     }
-    post({ type: 'finish' });
-    await sink.write(new Uint8Array((await next('chunk')).bytes));
-    await next('done');
+    await gif.finish();
     check(signal);
-    return { w: plan.w, h: plan.h, frames: n, fps: plan.fps, where: await sink.finish('image/gif') };
+    return { w, h, frames: n, fps, where: await sink.finish('image/gif') };
   } finally {
-    worker.terminate();
+    await gif?.dispose();
     src.dispose();
   }
 }
@@ -446,6 +433,8 @@ export interface VideoPlan {
   start: number;
   end: number;
   frames: number;
+  /** Bits per second. */
+  bitrate: number;
 }
 
 export function planVideo(doc: DocState, info: DocInfo, s: ExportSettings): VideoPlan {
@@ -458,14 +447,15 @@ export function planVideo(doc: DocState, info: DocInfo, s: ExportSettings): Vide
     start = Math.min(s.mp4.start, Math.max(0, D - 1 / fps));
     end = s.mp4.end > start ? Math.min(s.mp4.end, D) : D;
   }
-  return { w, h, fps, start, end, frames: Math.max(1, Math.round((end - start) * fps)) };
+  const bitrate = mp4Bitrate(w, h, fps, s.mp4.quality, info.videoRate);
+  return { w, h, fps, start, end, frames: Math.max(1, Math.round((end - start) * fps)), bitrate };
 }
 
 export async function exportVideo(
   host: ExportHost, doc: DocState, s: ExportSettings, sink: SaveSink & { setWhole?(b: ArrayBuffer): void }, caps: VideoCaps, progress: Progress, signal: AbortSignal,
 ): Promise<{ w: number; h: number; frames: number; where: string; audio: string; container: string }> {
   if (!caps.container) throw new Error(caps.reason);
-  const info = docInfo(doc, host.players);
+  const info = docInfo(doc, host);
   if (!info.media && !info.generated) throw new Error('No hay nada animado: añade una capa con efectos o importa un vídeo / GIF');
   const mb = await import('mediabunny');
   const plan = planVideo(doc, info, s);
@@ -477,7 +467,7 @@ export async function exportVideo(
     target,
   });
   const video = new mb.VideoSampleSource({
-    codec: webm ? 'vp9' : 'avc', bitrate: mp4Bitrate(plan.w, plan.h, plan.fps, s.mp4.quality), keyFrameInterval: 2,
+    codec: webm ? 'vp9' : 'avc', bitrate: plan.bitrate, keyFrameInterval: 2,
     alpha: webm && caps.alpha ? 'keep' : 'discard',
   });
   output.addVideoTrack(video, { frameRate: plan.fps });

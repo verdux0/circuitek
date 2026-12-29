@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decompress, families, readFnts } from '../tools/fonts/extract-photopea-names.mjs';
 import { categoriesFor } from '../tools/fonts/categories.mjs';
 import { MAX_FILE_BYTES, validateCatalog } from '../tools/fonts/validate-fonts.mjs';
+import { buildLicenses, parseLicenses } from '../tools/fonts/licenses.mjs';
 
 // Fixture in Photopea's documented DBS format (synthetic names; no Photopea data in the repo).
 const DBS = `var X=1;FNTS = {
@@ -54,13 +55,16 @@ describe('validateCatalog', () => {
     version: 1,
     families: [{
       id: 'alpha', family: 'Alpha', categories: ['display'], source: 'fontsource', package: { name: '@fontsource/alpha', version: '5.0.0' },
-      license: { id: 'OFL-1.1', url: 'https://openfontlicense.org', author: 'X', file: 'licenses/alpha/LICENSE.txt' },
+      license: { id: 'OFL-1.1', url: 'https://openfontlicense.org', author: 'Copyright 2020 X, with Reserved Font Name "Alpha"', file: 'LICENSES.txt' },
       redistributable: true, variable: false, subsets: ['latin'],
       variants: [{ style: 'normal', weight: 400, format: 'woff2', files: [{ subset: 'latin', file: 'files/alpha/normal-400-latin.woff2', bytes: 1000 }] }],
       photopea: { matched: true, name: 'Alpha' }, substituteFor: null,
     }],
   });
-  const files = { 'licenses/alpha/LICENSE.txt': 'SIL Open Font License '.repeat(20), 'files/alpha/normal-400-latin.woff2': 'wOF2' + 'x'.repeat(996) };
+  const OFL = `This Font Software is licensed under the SIL Open Font License, Version 1.1.\n${'PERMISSION '.repeat(20)}`;
+  const NOTICE = 'Copyright 2020 X, with Reserved Font Name "Alpha"';
+  const licences = (over = {}) => buildLicenses([{ family: 'Alpha', id: 'OFL-1.1', notice: NOTICE, text: `${NOTICE}\n\n${OFL}`, ...over }]);
+  const files = { 'LICENSES.txt': licences(), 'files/alpha/normal-400-latin.woff2': 'wOF2' + 'x'.repeat(996) };
   const io = (fs = files) => ({ exists: (r) => r in fs, size: (r) => fs[r].length, head: (r) => fs[r].slice(0, 4), text: (r) => fs[r] });
   it('a good catalog passes', () => {
     expect(validateCatalog(ok(), io(), '| Alpha | OFL-1.1 |')).toEqual([]);
@@ -69,9 +73,13 @@ describe('validateCatalog', () => {
     const c = ok();
     c.families[0].license.id = 'Proprietary';
     expect(validateCatalog(c, io(), '| Alpha |').join()).toMatch(/licencia no permitida/);
-    const noLic = { ...files };
-    delete noLic['licenses/alpha/LICENSE.txt'];
-    expect(validateCatalog(ok(), io(noLic), '| Alpha |').join()).toMatch(/falta el texto de la licencia/);
+    const withLicences = (text) => validateCatalog(ok(), io({ ...files, 'LICENSES.txt': text }), '| Alpha |').join();
+    const { 'LICENSES.txt': _, ...noLic } = files;
+    expect(validateCatalog(ok(), io(noLic), '| Alpha |').join()).toMatch(/falta en LICENSES.txt/);
+    expect(withLicences(licences({ family: 'Beta' }))).toMatch(/falta en LICENSES.txt/);
+    expect(withLicences(licences().replace(', with Reserved Font Name "Alpha"', ''))).toMatch(/falta su copyright/);
+    expect(withLicences(licences({ id: 'Apache-2.0' }))).toMatch(/bajo otra licencia/);
+    expect(withLicences(licences().replaceAll('PERMISSION ', ''))).toMatch(/no parece una licencia/);
     expect(validateCatalog(ok(), io(), '').join()).toMatch(/falta en THIRD-PARTY/);
   });
   it('catches duplicates, missing / wrong-size / non-WOFF2 / oversized files and bad paths', () => {
@@ -96,5 +104,29 @@ describe('validateCatalog', () => {
     expect(validateCatalog(c, io(), null).join()).toMatch(/no concuerda con variable/);
     c.families[0].variants[0].weight = [100, 900];
     expect(validateCatalog(c, io(), null)).toEqual([]);
+  });
+});
+
+describe('LICENSES.txt', () => {
+  const ofl = (notice, body = 'same text') => `${notice}\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\n${body}`;
+  const apache = (notice) => `Apache License\n\n   APPENDIX\n\n   ${notice}\n\n   Licensed under the Apache License, Version 2.0`;
+  const font = (family, id, notice, text) => ({ family, id, notice, text });
+  it('keeps every notice and one copy of each text', () => {
+    const file = buildLicenses([
+      font('A', 'OFL-1.1', 'Copyright 1 A', ofl('Copyright 1 A')),
+      font('B', 'OFL-1.1', 'Copyright 2 B', ofl('Copyright 2 B', 'same\ntext')),
+      font('C', 'OFL-1.1', 'Copyright 3 C', ofl('Copyright 3 C', 'another text')),
+      font('D', 'Apache-2.0', 'Copyright 4 D', apache('Copyright 4 D')),
+      font('E', 'Apache-2.0', 'Copyright 5 E', apache('Copyright 5 E')),
+    ]);
+    const all = parseLicenses(file);
+    expect([...all].map(([k, v]) => [k, v.id, v.notice]).sort()).toEqual([['A', 'OFL-1.1', 'Copyright 1 A'], ['B', 'OFL-1.1', 'Copyright 2 B'], ['C', 'OFL-1.1', 'Copyright 3 C'], ['D', 'Apache-2.0', 'Copyright 4 D'], ['E', 'Apache-2.0', 'Copyright 5 E']]);
+    expect(all.get('A').text).toBe(all.get('B').text);
+    expect(all.get('C').text).toMatch(/another text/);
+    expect(all.get('D').text).toBe(all.get('E').text);
+    expect(file.split('This Font Software is licensed').length - 1).toBe(2);
+  });
+  it('refuses to drop a notice', () => {
+    expect(() => buildLicenses([font('A', 'OFL-1.1', 'Copyright 1 A', ofl('Copyright 9 Z'))])).toThrow(/Copyright 9 Z|copyright/);
   });
 });

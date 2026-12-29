@@ -363,7 +363,7 @@ void main() {
 
 /**
  * Blend modes (W3C Compositing and Blending Level 1), shared by the layer compositor (COMP_FRAG)
- * and the layer styles (FX_FRAG). blend(mode, backdrop, source) with the index of doc.ts BLENDS.
+ * and the layer styles (FX_FRAG). blend(mode, backdrop, source) with the index of blend.ts BLENDS.
  */
 const BLEND_GLSL = /* glsl */ `
 float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }

@@ -9,7 +9,7 @@
  * - Keyboard: ← → between menus, ↑ ↓ Home End inside, Enter / Space choose, Esc closes.
  * Entries are built when the menu opens, so their state (disabled, ✓) is always current.
  */
-export interface MenuItemDef {
+interface MenuItemDef {
   label: string;
   /** Shortcut on the right, in grey. */
   keys?: string;
@@ -81,20 +81,9 @@ export class MenuBar {
     return this.open !== null;
   }
 
-  /** Opens menu `id` (tests, shortcuts). */
-  openMenu(id: string): void {
-    const i = this.menus.findIndex((m) => m.id === id);
-    if (i >= 0) this.show(i, true);
-  }
-
   close(): void {
     if (!this.open) return;
-    clearTimeout(this.subTimer);
-    this.open.sub?.remove();
-    this.open.el.remove();
-    this.titles[this.open.index].setAttribute('aria-expanded', 'false');
-    this.titles[this.open.index].classList.remove('open');
-    this.open = null;
+    this.removeList();
     document.removeEventListener('pointerdown', this.onDocPointer, true);
     document.removeEventListener('keydown', this.onKey, true);
     window.removeEventListener('resize', this.onClose);
@@ -103,18 +92,24 @@ export class MenuBar {
     this.restoreFocus = null;
   }
 
+  /** Takes the open list (and its submenu) off the page. */
+  private removeList(): void {
+    if (!this.open) return;
+    clearTimeout(this.subTimer);
+    this.open.sub?.remove();
+    this.open.el.remove();
+    this.titles[this.open.index].setAttribute('aria-expanded', 'false');
+    this.titles[this.open.index].classList.remove('open');
+    this.open = null;
+  }
+
   private show(i: number, focusFirst: boolean): void {
     const m = this.menus[i];
     if (!m.items) return;
     const wasOpen = !!this.open;
     if (this.open) {
       // Switching menus: drop the old list only (listeners and focus target stay).
-      clearTimeout(this.subTimer);
-      this.open.sub?.remove();
-      this.open.el.remove();
-      this.titles[this.open.index].setAttribute('aria-expanded', 'false');
-      this.titles[this.open.index].classList.remove('open');
-      this.open = null;
+      this.removeList();
     } else this.restoreFocus = document.activeElement as HTMLElement | null;
     const title = this.titles[i];
     const el = this.buildList(m.items(), m.label);
@@ -205,6 +200,13 @@ export class MenuBar {
     this.open.sub = sub;
   }
 
+  /** Back from the submenu to the item that opened it. */
+  private leaveSub(): void {
+    const parent = this.open?.el.querySelector<HTMLElement>('[aria-expanded="true"]');
+    this.hideSub();
+    parent?.focus();
+  }
+
   private hideSub(): void {
     if (!this.open?.sub) return;
     this.open.sub.remove();
@@ -256,11 +258,8 @@ export class MenuBar {
     };
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (list === this.open.sub) {
-        const parent = this.open.el.querySelector<HTMLElement>('[aria-expanded="true"]');
-        this.hideSub();
-        parent?.focus();
-      } else this.close();
+      if (list === this.open.sub) this.leaveSub();
+      else this.close();
     } else if (e.key === 'Tab') this.close();
     else if (e.key === 'ArrowDown') go(at + 1);
     else if (e.key === 'ArrowUp') go(at < 0 ? items.length - 1 : at - 1);
@@ -273,11 +272,8 @@ export class MenuBar {
       else this.show((this.open.index + 1) % this.titles.length, true);
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      if (list === this.open.sub) {
-        const parent = this.open.el.querySelector<HTMLElement>('[aria-expanded="true"]');
-        this.hideSub();
-        parent?.focus();
-      } else this.show((this.open.index - 1 + this.titles.length) % this.titles.length, true);
+      if (list === this.open.sub) this.leaveSub();
+      else this.show((this.open.index - 1 + this.titles.length) % this.titles.length, true);
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       (items[at] ?? items[0])?.click();

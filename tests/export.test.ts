@@ -24,7 +24,7 @@ describe('file name template', () => {
     expect(safeFileName('  ..hola.. ')).toBe('hola');
     expect(safeFileName('CON')).toBe('_CON');
     expect(safeFileName('nul.txt')).toBe('_nul.txt');
-    expect(safeFileName('')).toBe('glitch');
+    expect(safeFileName('')).toBe('circuitek');
     expect(safeFileName('x'.repeat(300)).length).toBe(120);
     expect(renderFileName('{nombre}', { ...ctx, name: 'a/b' }, 'png')).toBe('a_b.png');
   });
@@ -51,12 +51,13 @@ describe('sanitizeSettings', () => {
     expect(s.gif.maxWidth).toBe(2048);
     expect(s.mp4.height).toBe(0);
     expect(s.mp4.fps).toBe(30);
-    expect(s.mp4.quality).toBe('medium');
+    expect(s.mp4.quality).toBe('original');
   });
   it('keeps valid values and round-trips through JSON', () => {
     const a = { ...defaultSettings(), format: 'gif' as const, template: '{seed}' };
     a.gif.colors = 64;
     a.gif.loop = 'pingpong';
+    a.mp4.quality = 'medium';
     expect(sanitizeSettings(JSON.parse(JSON.stringify(a)))).toEqual(a);
   });
   it('an end before the start means "until the end"', () => {
@@ -146,6 +147,14 @@ describe('sizes and estimates', () => {
     expect(mp4Bitrate(1280, 720, 30, 'high')).toBeGreaterThan(mp4Bitrate(1280, 720, 30, 'low'));
     expect(mp4Bitrate(8, 8, 1, 'low')).toBe(250e3);
     expect(mp4Bitrate(8000, 8000, 60, 'high')).toBe(80e6);
+  });
+  it('«original» beats «high» and never goes below the source video', () => {
+    const high = mp4Bitrate(1280, 720, 30, 'high');
+    const plain = mp4Bitrate(1280, 720, 30, 'original');
+    expect(plain).toBeGreaterThan(high);
+    expect(mp4Bitrate(1280, 720, 30, 'original', 1)).toBe(plain);
+    expect(mp4Bitrate(1280, 720, 30, 'original', 40)).toBe(1280 * 720 * 40);
+    expect(mp4Bitrate(1280, 720, 30, 'high', 40)).toBe(high);
   });
   it('GIF estimate grows with frames, colors and dithering', () => {
     const base = estimateGifBytes(480, 360, 60, 128, 'none');

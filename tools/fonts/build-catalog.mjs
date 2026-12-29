@@ -10,7 +10,7 @@
  * Inputs (tools/fonts/.cache/, git-ignored): photopea-names.json and match.json (from
  * extract-photopea-names.mjs + the matching step), fontsource.json (api.fontsource.org/v1/fonts),
  * gf-metadata.json (fonts.google.com/metadata/fonts: popularity only).
- * Outputs: public/fonts/{catalog/fonts.json, catalog/categories.json, files/<id>/…, licenses/<id>/LICENSE.txt}
+ * Outputs: public/fonts/{catalog/fonts.json, catalog/categories.json, files/<id>/…, LICENSES.txt}
  * and the generated font section of THIRD-PARTY.md.
  *
  * Budget (decision gate 1, option C): 400 families = 300 stylised + 75 basic + 25 mono,
@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'no
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CATEGORY_LABELS, categoriesFor } from './categories.mjs';
+import { LICENSES_FILE, buildLicenses } from './licenses.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
@@ -57,22 +58,17 @@ const COMPLEMENT = [
 const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8').replace(/^\)\]\}'/, ''));
 
-async function getJson(url, tries = 4) {
+/** fetch that retries when the server is busy (429 / 5xx). */
+async function fetchOk(url, tries = 4) {
   for (let i = 0; ; i++) {
     const r = await fetch(url);
-    if (r.ok) return r.json();
+    if (r.ok) return r;
     if (i >= tries || (r.status !== 429 && r.status < 500)) throw new Error(`${r.status} ${url}`);
     await new Promise((res) => setTimeout(res, 800 * (i + 1)));
   }
 }
-async function getBytes(url, tries = 4) {
-  for (let i = 0; ; i++) {
-    const r = await fetch(url);
-    if (r.ok) return new Uint8Array(await r.arrayBuffer());
-    if (i >= tries || (r.status !== 429 && r.status < 500)) throw new Error(`${r.status} ${url}`);
-    await new Promise((res) => setTimeout(res, 800 * (i + 1)));
-  }
-}
+const getJson = async (url) => (await fetchOk(url)).json();
+const getBytes = async (url) => new Uint8Array(await (await fetchOk(url)).arrayBuffer());
 /** Small promise pool. */
 async function pool(items, n, fn) {
   const res = new Array(items.length);
@@ -198,14 +194,12 @@ async function main() {
 
   // Download fonts + licence + metadata (attribution).
   mkdirSync(join(out, 'catalog'), { recursive: true });
+  const licenseTexts = new Map();
   const records = await pool(ok, 6, async ({ c, p }) => {
     const id = c.f.id;
     const base = `https://cdn.jsdelivr.net/npm/${p.pkg}@${p.version}`;
     const meta = await getJson(`${base}/metadata.json`);
-    const licDir = join(out, 'licenses', id);
-    mkdirSync(licDir, { recursive: true });
-    const licPath = join(licDir, 'LICENSE.txt');
-    if (!existsSync(licPath)) writeFileSync(licPath, await getBytes(`${base}/LICENSE`));
+    licenseTexts.set(id, Buffer.from(await getBytes(`${base}/LICENSE`)).toString('utf8'));
     const variants = [];
     for (const v of p.variants) {
       const files = [];
@@ -226,7 +220,7 @@ async function main() {
       categories: c.categories,
       source: 'fontsource',
       package: { name: p.pkg, version: p.version },
-      license: { id: typeof lic.type === 'string' ? lic.type : c.f.license, url: lic.url ?? null, author: lic.attribution ?? null, file: `licenses/${id}/LICENSE.txt` },
+      license: { id: typeof lic.type === 'string' ? lic.type : c.f.license, url: lic.url ?? null, author: lic.attribution ?? null, file: LICENSES_FILE },
       upstream: meta.source ?? null,
       redistributable: true,
       variable: p.variable,
@@ -241,6 +235,7 @@ async function main() {
   records.sort((a, b) => a.family.localeCompare(b.family));
   const catalog = { version: 1, generated: new Date().toISOString().slice(0, 10), budget: { ...BUDGET, maxFileBytes: MAX_FILE }, unicodeRanges: ur ? { latin: ur.latin, 'latin-ext': ur['latin-ext'] } : null, families: records };
   writeFileSync(join(out, 'catalog', 'fonts.json'), JSON.stringify(catalog));
+  writeFileSync(join(out, LICENSES_FILE), buildLicenses(records.map((r) => ({ family: r.family, id: r.license.id, notice: r.license.author, text: licenseTexts.get(r.id) }))));
   const counts = {};
   for (const r of records) for (const k of r.categories) counts[k] = (counts[k] ?? 0) + 1;
   writeFileSync(join(out, 'catalog', 'categories.json'), JSON.stringify(Object.keys(CATEGORY_LABELS).filter((k) => counts[k]).map((k) => ({ id: k, label: CATEGORY_LABELS[k], count: counts[k] })), null, 1));
@@ -251,19 +246,19 @@ async function main() {
 }
 
 /** Regenerates the font section of THIRD-PARTY.md between its markers. */
-function writeThirdParty(records) {
+export function writeThirdParty(records) {
   const p = join(root, 'THIRD-PARTY.md');
   const src = readFileSync(p, 'utf8');
   const start = '<!-- fonts:start -->';
   const end = '<!-- fonts:end -->';
-  const rows = records.map((r) => `| ${r.family} | ${r.license.id} | ${(r.license.author ?? '').replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, 160)} | ${r.package.name}@${r.package.version} | \`public/fonts/${r.license.file}\` |`);
+  const rows = records.map((r) => `| ${r.family} | ${r.license.id} | ${(r.license.author ?? '').replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, 160)} | ${r.package.name}@${r.package.version} |`);
   const block = `${start}
 ## Biblioteca de tipografías (generado por \`tools/fonts/build-catalog.mjs\`; no editar a mano)
 
-${records.length} familias, todas con licencia abierta que permite redistribuirlas. El texto de cada licencia va junto a sus archivos en \`public/fonts/licenses/<id>/LICENSE.txt\` (la OFL exige distribuirlo con la fuente). Origen de los archivos: paquetes de Fontsource en npm (vía el espejo de jsDelivr), sin modificar. Del catálogo de Photopea solo se tomaron nombres y categorías.
+${records.length} familias, todas con licencia abierta que permite redistribuirlas. El copyright de cada familia y el texto de su licencia van con las fuentes en [\`public/fonts/${LICENSES_FILE}\`](public/fonts/${LICENSES_FILE}) (la OFL exige distribuirlos juntos). Origen de los archivos: paquetes de Fontsource en npm (vía el espejo de jsDelivr), sin modificar. Del catálogo de Photopea solo se tomaron nombres y categorías.
 
-| Familia | Licencia | Autor / copyright | Paquete | Licencia completa |
-|---|---|---|---|---|
+| Familia | Licencia | Autor / copyright | Paquete |
+|---|---|---|---|
 ${rows.join('\n')}
 ${end}`;
   const next = src.includes(start) ? src.replace(new RegExp(`${start}[\\s\\S]*?${end}`), block) : `${src.trimEnd()}\n\n${block}\n`;

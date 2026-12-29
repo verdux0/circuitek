@@ -1,6 +1,7 @@
 /** Factory presets, randomizer and variant generator (pure, deterministic given a seed). */
 import { MAX_CABLES, PAIRS, PINS, STAGES, STAGE_IDS, defaultState, engageStages, findPair, sanitizeState, type Cable, type GlitchState, type Pin } from './model';
 import { mulberry32, pick, randInt, type Rng } from './prng';
+import { clamp } from './math';
 
 type Partial2 = {
   seed?: number;
@@ -125,8 +126,4 @@ export function variantOf(base: GlitchState, seed: number): GlitchState {
     s.stages[id].on = true;
   }
   return sanitizeState(s);
-}
-
-function clamp(v: number, a: number, b: number): number {
-  return Math.min(b, Math.max(a, v));
 }

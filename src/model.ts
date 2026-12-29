@@ -4,6 +4,7 @@
  */
 import { mixSeed } from './prng';
 import { cloneStyle, sanitizeStyle, type LayerStyle } from './layerstyle';
+import { numberIn } from './validate';
 
 export const PINS = ['SUB', 'RG', 'OD', 'TG', 'AB', 'HCLK'] as const;
 export type Pin = (typeof PINS)[number];
@@ -47,7 +48,7 @@ export const PAIRS: PairDef[] = [
   { a: 'AB', b: 'HCLK', mode: 14, name: 'Sync perdido', desc: 'El monitor pierde el pulso horizontal: la imagen se inclina y se enrolla, mono, con la barra de sync visible.', filter: 'Deriva vertical' },
 ];
 
-export function pinIndex(p: Pin): number {
+function pinIndex(p: Pin): number {
   return PINS.indexOf(p);
 }
 
@@ -74,7 +75,7 @@ export const MAX_CABLES = 5;
 export type StageId = 'bus' | 'buffer' | 'proc' | 'enc';
 export const STAGE_IDS: StageId[] = ['bus', 'buffer', 'proc', 'enc'];
 
-export interface ParamDef {
+interface ParamDef {
   id: string;
   label: string;
   min: number;
@@ -141,20 +142,20 @@ export const STAGES: StageDef[] = [
   },
 ];
 
-export function stageDef(id: StageId): StageDef {
+function stageDef(id: StageId): StageDef {
   const s = STAGES.find((x) => x.id === id);
   if (!s) throw new Error(`Unknown stage ${id}`);
   return s;
 }
 
-export interface StageState {
+interface StageState {
   on: boolean;
   p: Record<string, number>;
 }
 
 /** "Movimiento": how an animated layer moves frame by frame (see src/motion.ts). */
 export type MotionMode = 'flicker' | 'drift' | 'jumps';
-export const MOTION_MODES: MotionMode[] = ['flicker', 'drift', 'jumps'];
+const MOTION_MODES: MotionMode[] = ['flicker', 'drift', 'jumps'];
 /** GIF-exact rates (whole centiseconds per frame). */
 export const MOTION_FPS = [10, 12.5, 20, 25] as const;
 export const MOTION_SECONDS = [1, 2, 3, 4, 5, 6, 8, 10] as const;
@@ -190,7 +191,7 @@ export interface GlitchState {
   motion: Motion;
 }
 
-export function defaultStageState(id: StageId): StageState {
+function defaultStageState(id: StageId): StageState {
   const p: Record<string, number> = {};
   for (const d of stageDef(id).params) p[d.id] = d.def;
   // Off: at their defaults the knobs change nothing, so the stage must not look engaged.
@@ -240,10 +241,8 @@ export function cloneState(s: GlitchState): GlitchState {
 }
 
 function num(v: unknown, d: ParamDef | { min: number; max: number; def: number; step?: number }): number {
-  const n = typeof v === 'number' && Number.isFinite(v) ? v : d.def;
-  const c = Math.min(d.max, Math.max(d.min, n));
-  const step = d.step ?? 0;
-  return step >= 1 ? Math.round(c) : c;
+  const n = numberIn(v, d.min, d.max, d.def);
+  return (d.step ?? 0) >= 1 ? Math.round(n) : n;
 }
 
 /** Validates any parsed JSON into a well-formed state (unknown keys dropped, ranges clamped). */
@@ -290,7 +289,7 @@ export function sanitizeState(input: unknown): GlitchState {
 }
 
 /** Validates motion settings (anything missing or out of range → default). */
-export function sanitizeMotion(input: unknown): Motion {
+function sanitizeMotion(input: unknown): Motion {
   const d = defaultMotion();
   if (!input || typeof input !== 'object') return d;
   const m = input as Record<string, unknown>;
@@ -346,7 +345,7 @@ export interface GpuPass {
 }
 
 /** Intensity of a cable: global Effect × wire amount. 50/100 -> 0.75, max 1.5. */
-export function cableAmount(s: GlitchState, c: Cable): number {
+function cableAmount(s: GlitchState, c: Cable): number {
   return (s.effect / 100) * (c.amount / 100) * 1.5;
 }
 

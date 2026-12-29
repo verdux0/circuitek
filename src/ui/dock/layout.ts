@@ -4,6 +4,8 @@
  * panel registry (dock.ts). Nothing here knows about the DOM, so the same layout can later be
  * edited by drag and drop or saved to localStorage without touching the panels.
  */
+import { clamp } from '../../math';
+import { numberIn } from '../../validate';
 
 export type PanelId = string;
 
@@ -18,7 +20,7 @@ export interface Block {
   collapsed?: boolean;
 }
 
-export interface Column {
+interface Column {
   id: string;
   side: 'left' | 'right';
   /** Width in px. */
@@ -114,7 +116,6 @@ export const BLOCK_MIN = 72;
 /** Bottom sheets (phones): height limits. */
 export const SHEET_MIN = 160;
 
-const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 /** Largest width a column may take on a window `viewportW` wide, next to the other columns. */
 export function maxColumnWidth(l: Layout, id: string, viewportW: number): number {
@@ -203,7 +204,6 @@ export function sanitizeLayout(raw: unknown): Layout {
   const d = defaultLayout();
   if (!raw || typeof raw !== 'object') return d;
   const o = raw as Record<string, unknown>;
-  const num = (v: unknown, lo: number, hi: number, def: number): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : def);
   const cols = Array.isArray(o.columns) ? (o.columns as Record<string, unknown>[]) : [];
   const ids = new Set(d.columns.flatMap((c) => c.blocks.flatMap((b) => b.tabs)));
   return {
@@ -213,14 +213,14 @@ export function sanitizeLayout(raw: unknown): Layout {
       const rbs = Array.isArray(rc.blocks) ? (rc.blocks as Record<string, unknown>[]) : [];
       return {
         ...c,
-        width: Math.round(num(rc.width, COL_MIN, COL_MAX, c.width)),
+        width: Math.round(numberIn(rc.width, COL_MIN, COL_MAX, c.width)),
         collapsed: rc.collapsed === true,
         blocks: c.blocks.map((b) => {
           const rb = rbs.find((x) => x && typeof x === 'object' && x.id === b.id);
           if (!rb) return b;
           return {
             ...b,
-            size: num(rb.size, 0.05, 100, b.size),
+            size: numberIn(rb.size, 0.05, 100, b.size),
             collapsed: rb.collapsed === true,
             activeTab: b.tabs.includes(rb.activeTab as string) ? (rb.activeTab as string) : b.activeTab,
           };

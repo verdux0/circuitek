@@ -1,0 +1,3 @@
+# LF everywhere, also on Windows: the .mjs tools and their tests break with CRLF.
+* text=auto eol=lf
+*.woff2 binary

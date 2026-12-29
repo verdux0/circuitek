@@ -32,8 +32,8 @@ export interface Transport {
   step(n: number): void;
 }
 
-export const ANIM_FPS = 20;
-export const ANIM_SECONDS = 3;
+const ANIM_FPS = 20;
+const ANIM_SECONDS = 3;
 
 export class AnimClock implements Transport {
   readonly kind = 'anim' as const;

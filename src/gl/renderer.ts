@@ -1,6 +1,9 @@
 import { COMP_FRAG, FRAG, FX_FRAG, LAYER_FRAG, LAYER_VERT, VERT } from './shaders';
 import { buildGpuPasses, encParams, encSeed, type EncParams, type GlitchState, type GpuPass } from '../model';
-import { BLENDS, layerMatrix, type DocState, type Layer } from '../doc';
+import { inOrder } from '../async';
+import { BLENDS } from '../blend';
+import { MAX_ENCODERS } from '../encoder/client';
+import { layerMatrix, type DocState, type Layer } from '../doc';
 import { stateAtFrame } from '../motion';
 import { mixSeed } from '../prng';
 import {
@@ -15,7 +18,7 @@ import {
  *     own effects                  → placed in document space (tmp) → glitch passes on the
  *                                    shared ping-pong pair → per-layer cache texture
  *     custom blend mode            → blend shader reads accumulator + layer, writes the other one
- *   global effects → passes over the accumulator → canvas
+ *   accumulator → canvas
  *
  * Layer styles (layerstyle.ts) are part of the layer and come BEFORE its glitch passes, so the
  * glitch also bends shadows and glows: inner effects are merged into the layer (FX_FRAG op 4);
@@ -109,8 +112,6 @@ export type LayerEncoder = (img: ImageData, p: EncParams, seed: number) => Promi
 
 export interface RenderJob {
   doc: DocState;
-  /** Effects over the whole composite (null = none). */
-  global: GlitchState | null;
   /** false = ignore per-layer effects (A/B view of the original). */
   layerFx: boolean;
   w: number;
@@ -119,10 +120,20 @@ export interface RenderJob {
 
 const BLEND_INDEX = new Map(BLENDS.map(([v], i) => [v as string, i]));
 /** Default budget for per-layer caches (bytes, RGBA8). */
-export const CACHE_BUDGET = 256 * 1024 * 1024;
+const CACHE_BUDGET = 256 * 1024 * 1024;
 
 export function layerHasFx(l: Layer): boolean {
   return (!!l.fx && (buildGpuPasses(l.fx).length > 0 || encParams(l.fx) !== null)) || styleActive(l.style);
+}
+
+/** `img` upside down (GL orientation), at w×h. */
+function flipped(img: CanvasImageSource, w: number, h: number): OffscreenCanvas {
+  const cv = new OffscreenCanvas(w, h);
+  const g = cv.getContext('2d')!;
+  g.translate(0, h);
+  g.scale(1, -1);
+  g.drawImage(img, 0, 0, w, h);
+  return cv;
 }
 
 export class GLRenderer {
@@ -196,14 +207,21 @@ export class GLRenderer {
 
   /* ------------------------------ textures ------------------------------ */
 
-  private emptyTarget(w: number, h: number): Target {
+  /** A new texture, left bound: clamped to its edges, with `minFilter` when shrunk. */
+  private newTexture(minFilter: number): WebGLTexture {
     const gl = this.gl;
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, minFilter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  private emptyTarget(w: number, h: number): Target {
+    const gl = this.gl;
+    const tex = this.newTexture(gl.LINEAR);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
     const fb = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
@@ -247,18 +265,8 @@ export class GLRenderer {
       return hit.tex;
     }
     const gl = this.gl;
-    const img = ref.load();
-    const cv = new OffscreenCanvas(ref.w, ref.h);
-    const g = cv.getContext('2d')!;
-    g.translate(0, ref.h);
-    g.scale(1, -1);
-    g.drawImage(img as CanvasImageSource, 0, 0, ref.w, ref.h);
-    const tex = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const cv = flipped(ref.load() as CanvasImageSource, ref.w, ref.h);
+    const tex = this.newTexture(gl.LINEAR_MIPMAP_LINEAR);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, cv);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -267,9 +275,10 @@ export class GLRenderer {
   }
 
   /**
-   * Video / GIF frame: one texture per source, re-uploaded straight from the element (or
-   * bitmap) when the frame changes. No mipmaps (rebuilding them every frame costs more than
-   * it gives at preview scales) and no 2D canvas in between: the GPU flips it on upload.
+   * Video / GIF frame: one texture per source, re-uploaded when the frame changes. No mipmaps
+   * (rebuilding them every frame costs more than it gives at preview scales). Videos go straight
+   * from the element and are flipped on upload; WebGL ignores that flag for ImageBitmaps (GIF
+   * frames), so those are flipped in a 2D canvas first.
    */
   private dynamicTex(ref: SourceRef): WebGLTexture {
     const gl = this.gl;
@@ -279,21 +288,18 @@ export class GLRenderer {
       s = undefined;
     }
     if (!s) {
-      const tex = gl.createTexture()!;
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const tex = this.newTexture(gl.LINEAR);
       s = { tex, bytes: ref.w * ref.h * 4, used: 0, frame: undefined, w: ref.w, h: ref.h };
       this.sources.set(ref.key, s);
     }
     s.used = ++this.clock;
     const token = ref.stamp ?? ref.frame;
     if (s.frame !== token) {
+      const img = ref.load();
+      const bitmap = img instanceof ImageBitmap;
       gl.bindTexture(gl.TEXTURE_2D, s.tex);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, ref.load());
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !bitmap);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap ? flipped(img, ref.w, ref.h) : img);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       s.frame = token;
     }
@@ -448,14 +454,7 @@ export class GLRenderer {
     const key = this.cacheKey(l, ref, job);
     let e = this.caches.get(id);
     if (e && (e.w !== job.w || e.h !== job.h)) {
-      if (e.side) this.freeTarget(e.side);
-      for (const o of e.outer ?? []) if (!o.borrowed) this.freeTarget(o.t);
-      if (e.styled) {
-        if (e.styled.content) this.freeTarget(e.styled.content);
-        for (const o of e.styled.outer) this.freeTarget(o.src);
-      }
-      this.freeTarget(e);
-      this.caches.delete(id);
+      this.dropCache(id);
       e = undefined;
     }
     if (!e) {
@@ -630,7 +629,7 @@ export class GLRenderer {
     const glow = f as GlowFx;
     const { grow, blur } = maskRadii(f.size, f.spread, !shadow && glow.technique === 'precise');
     // 1. Mask: the layer's alpha (inverted for inner effects), moved away from the light.
-    this.fxPass(w.m1.fb, set, this.tmpTex(set), null, (u) => {
+    this.fxPass(w.m1.fb, set, set.tmp.tex, null, (u) => {
       gl.uniform1i(u.u_op, 0);
       gl.uniform2f(u.u_offset, dx / job.doc.w, -dy / job.doc.h);
       gl.uniform1i(u.u_invert, inner ? 1 : 0);
@@ -638,12 +637,12 @@ export class GLRenderer {
     // 2. Grow (separable max), 3. blur (separable gaussian), both ping-pong m1 ↔ m2.
     const sep = (op: number, r: number) => {
       if (r * k < 0.5) return;
-      this.fxPass(w.m2.fb, set, this.tmpTex(set), w.m1.tex, (u) => {
+      this.fxPass(w.m2.fb, set, set.tmp.tex, w.m1.tex, (u) => {
         gl.uniform1i(u.u_op, op);
         gl.uniform2f(u.u_dir, 1, 0);
         gl.uniform1f(u.u_radius, r * k);
       });
-      this.fxPass(w.m1.fb, set, this.tmpTex(set), w.m2.tex, (u) => {
+      this.fxPass(w.m1.fb, set, set.tmp.tex, w.m2.tex, (u) => {
         gl.uniform1i(u.u_op, op);
         gl.uniform2f(u.u_dir, 0, 1);
         gl.uniform1f(u.u_radius, r * k);
@@ -652,10 +651,10 @@ export class GLRenderer {
     sep(1, grow);
     sep(2, blur);
     // 4. Colour: contour, range, noise, opacity; clipped inside the layer or knocked out under it.
-    const [r1, g1, b1] = rgb(f.color);
-    const [r2, g2, b2] = rgb(shadow ? f.color : glow.color2);
+    const [r1, g1, b1] = hexRgb(f.color);
+    const [r2, g2, b2] = hexRgb(shadow ? f.color : glow.color2);
     const clip = inner ? 1 : kind === 'dropShadow' && (f as { knockout?: boolean }).knockout ? 2 : 0;
-    this.fxPass(w.e.fb, set, this.tmpTex(set), w.m1.tex, (u) => {
+    this.fxPass(w.e.fb, set, set.tmp.tex, w.m1.tex, (u) => {
       gl.uniform1i(u.u_op, 3);
       gl.uniform3f(u.u_color, r1, g1, b1);
       gl.uniform3f(u.u_color2, r2, g2, b2);
@@ -668,10 +667,6 @@ export class GLRenderer {
       gl.uniform1i(u.u_clip, clip);
       gl.uniform1i(u.u_center, kind === 'innerGlow' && (f as InnerGlowFx).source === 'center' ? 1 : 0);
     });
-  }
-
-  private tmpTex(set: TargetSet): WebGLTexture {
-    return set.tmp.tex;
   }
 
   /** An inner effect (fx) over the layer (content) with its blend mode, into `out`; keeps the layer's alpha. */
@@ -728,10 +723,7 @@ export class GLRenderer {
     if (!e) return;
     if (e.side) this.freeTarget(e.side);
     for (const o of e.outer ?? []) if (!o.borrowed) this.freeTarget(o.t);
-    if (e.styled) {
-      if (e.styled.content) this.freeTarget(e.styled.content);
-      for (const o of e.styled.outer) this.freeTarget(o.src);
-    }
+    this.dropStyled(e);
     this.freeTarget(e);
     this.caches.delete(id);
   }
@@ -739,11 +731,13 @@ export class GLRenderer {
   /** Frees caches of layers that are gone, then enforces the LRU budget. */
   private sweep(doc: DocState, usedNow: number): void {
     const ids = new Set(doc.layers.filter((l) => l.fx).map((l) => l.id));
-    for (const id of [...this.caches.keys()]) if (!ids.has(id.split('@')[0])) this.dropCache(id);
+    // A final render in progress still needs its own (their ids end in F).
+    const inUse = (id: string): boolean => this.finals > 0 && id.endsWith('F');
+    for (const id of [...this.caches.keys()]) if (!ids.has(id.split('@')[0]) && !inUse(id)) this.dropCache(id);
     for (const id of this.scratch.keys()) if (!ids.has(id)) this.scratch.delete(id);
     const bytes = (e: CacheEntry) => e.w * e.h * 4 * targetsOf(e);
     let total = [...this.caches.values()].reduce((a, e) => a + bytes(e), 0);
-    const lru = [...this.caches.entries()].filter(([id, e]) => e.used < usedNow && !e.encBusy && !(this.finals > 0 && id.endsWith('F'))).sort((a, b) => a[1].used - b[1].used);
+    const lru = [...this.caches.entries()].filter(([id, e]) => e.used < usedNow && !e.encBusy && !inUse(id)).sort((a, b) => a[1].used - b[1].used);
     while (total > this.cacheBudget && lru.length) {
       const [id, e] = lru.shift()!;
       total -= bytes(e);
@@ -773,7 +767,7 @@ export class GLRenderer {
         this.composite(entry.tex, l, job.doc, set, acc);
       } else this.drawLayer(l, ref, job, set, acc);
     }
-    this.finishGlobal(job, set, acc.cur);
+    this.present(job, set, acc.cur);
     this.sweep(job.doc, start);
   }
 
@@ -795,25 +789,35 @@ export class GLRenderer {
     const start = this.clock + 1;
     const set = this.targets(job.w, job.h, 'final');
     const acc = this.beginAccum(job, set);
-    for (const l of job.doc.layers) {
-      if (!l.visible || l.opacity <= 0) continue;
-      const live = this.provider.source(l, (job.w / job.doc.w) * Math.max(l.scaleX, l.scaleY));
-      if (!live) continue;
-      // Final quality (thumbnails, export, capture) always runs every stage, playing or not.
-      const ref: SourceRef = { ...live, liveOnly: false };
-      if (job.layerFx && layerHasFx(l)) {
-        const { entry, pending } = this.layerCache(l, ref, job, set, true);
-        if (pending) await pending;
+    const layers = job.doc.layers.filter((l) => l.visible && l.opacity > 0);
+    // The encoders of a few layers work at the same time; the layers are composited in order.
+    // With `stream` the next layer waits until this one has been composited and freed.
+    for await (const p of inOrder(layers, stream ? 1 : MAX_ENCODERS, (l) => this.prepareFinal(l, job, set))) {
+      if (!p) continue;
+      const { l, ref, entry } = p;
+      if (entry) {
         this.compositeOuter(entry, l, job.doc, set, acc);
         this.composite(entry.tex, l, job.doc, set, acc);
         if (stream) this.dropCache(`${l.id}@${job.w}x${job.h}F`);
       } else this.drawLayer(l, ref, job, set, acc);
       if (stream) this.dropSource(ref.key);
     }
-    this.finishGlobal(job, set, acc.cur);
+    this.present(job, set, acc.cur);
     const img = this.readFb(null, job.w, job.h);
     this.sweep(job.doc, start);
     return img;
+  }
+
+  /** A layer ready to composite in a final render: its glitched texture (null without effects), encoder included. */
+  private async prepareFinal(l: Layer, job: RenderJob, set: TargetSet): Promise<{ l: Layer; ref: SourceRef; entry: CacheEntry | null } | null> {
+    const live = this.provider.source(l, (job.w / job.doc.w) * Math.max(l.scaleX, l.scaleY));
+    if (!live) return null;
+    // Final quality (thumbnails, export, capture) always runs every stage, playing or not.
+    const ref: SourceRef = { ...live, liveOnly: false };
+    if (!job.layerFx || !layerHasFx(l)) return { l, ref, entry: null };
+    const { entry, pending } = this.layerCache(l, ref, job, set, true);
+    await pending;
+    return { l, ref, entry };
   }
 
   private beginAccum(job: RenderJob, set: TargetSet): { cur: Target; other: Target } {
@@ -845,16 +849,12 @@ export class GLRenderer {
     this.composite(set.tmp.tex, l, job.doc, set, acc);
   }
 
-  private finishGlobal(job: RenderJob, set: TargetSet, acc: Target): void {
+  /** Copies the finished accumulator to the canvas. */
+  private present(job: RenderJob, set: TargetSet, acc: Target): void {
     // A live render may have resized the canvas while a final render was awaiting an encoder.
     if (this.canvas.width !== job.w) this.canvas.width = job.w;
     if (this.canvas.height !== job.h) this.canvas.height = job.h;
-    this.runPasses(job.global ? buildGpuPasses(job.global) : [], acc.tex, null, set);
-  }
-
-  /** Read the canvas back as top-down RGBA ImageData. */
-  readPixels(): ImageData {
-    return this.readFb(null, this.canvas.width, this.canvas.height);
+    this.runPasses([], acc.tex, null, set);
   }
 
   /** GPU memory held by caches and sources (approximate, bytes). */
@@ -870,8 +870,6 @@ export class GLRenderer {
     ext?.loseContext();
   }
 }
-
-const rgb = (hex: string): [number, number, number] => hexRgb(hex);
 
 /** Textures a cache entry holds (for the memory budget). */
 function targetsOf(e: CacheEntry): number {

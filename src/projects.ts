@@ -8,11 +8,10 @@
  *
  * Save order is images → fonts → record, and the record is read back before reporting
  * success, so an interrupted save never leaves a project pointing at missing images.
- * A project can also travel as a single `.glitch` file (JSON with the images inlined).
+ * A project can also travel as a single `.tek` file (JSON with the images inlined).
  */
 import { createStore, del, get, keys, set, type UseStore } from 'idb-keyval';
 import { cloneDoc, sanitizeDoc, type DocState } from './doc';
-import { migrateIdb } from './legacy';
 
 export interface ProjectMeta {
   id: string;
@@ -39,8 +38,11 @@ export interface LoadedProject {
 type BlobSource = Blob | (() => Promise<Blob>);
 
 export const PROJECT_FILE_FORMAT = 'circuitek-project';
-/** Files saved before the rename to circuitek. */
-const LEGACY_FILE_FORMAT = 'glitch-editor-project';
+/** Extension of exported projects. */
+export const PROJECT_EXT = '.tek';
+export const projectFileName = (name: string): string => `${name.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'proyecto'}${PROJECT_EXT}`;
+/** What «Abrir…» takes: `.glitch` is the extension exported projects had before (same contents). */
+export const PROJECT_ACCEPT = `${PROJECT_EXT},.glitch,application/json`;
 
 /** Image keys (bitmaps) a document needs. */
 export function docImageKeys(d: DocState): string[] {
@@ -80,8 +82,7 @@ export class ProjectStore {
       this.store = null;
     }
     this.ready = this.store
-      ? migrateIdb(dbName, 'projects', this.store)
-          .then(() => keys(this.store!))
+      ? keys(this.store)
           .then((ks) => ks.forEach((k) => String(k).startsWith('p:') || this.have.add(String(k)))).catch(() => {})
       : Promise.resolve();
   }
@@ -185,29 +186,42 @@ export class ProjectStore {
     }
   }
 
-  /* ------------------------------ .glitch files ------------------------------ */
+  /* ------------------------------ .tek files ------------------------------ */
 
   /** One self-contained file: record + images and fonts as data URLs. */
   async exportFile(id: string): Promise<Blob> {
     const p = await this.load(id);
     if (!p) throw new Error('el proyecto ya no existe');
-    const images: Record<string, string> = {};
-    for (const k of docImageKeys(p.rec.doc)) {
-      const b = await p.blob(k);
-      if (!b) throw new Error(`falta la imagen «${k}»`);
-      images[k] = await blobToDataUrl(b);
-    }
-    const fonts: Record<string, string> = {};
-    for (const f of p.rec.fonts) {
-      const b = await p.font(f);
-      if (b) fonts[f] = await blobToDataUrl(b);
-    }
-    const file = { format: PROJECT_FILE_FORMAT, v: PROJECT_VERSION, project: p.rec, images, fonts };
-    return new Blob([JSON.stringify(file)], { type: 'application/json' });
+    return buildProjectFile(p.rec, p.blob, p.font);
   }
 }
 
-/** Parses a `.glitch` file. Throws with a readable message when it is not one. */
+/**
+ * A `.tek` file (JSON with the images and fonts inlined as data URLs) for `rec`: a stored
+ * project, or the open document turned into a record without saving it anywhere.
+ */
+export async function buildProjectFile(
+  rec: ProjectRecord,
+  blobFor: (key: string) => BlobSource | Promise<Blob | undefined> | undefined,
+  fontFor: (family: string) => Blob | Promise<Blob | undefined> | undefined,
+): Promise<Blob> {
+  const images: Record<string, string> = {};
+  for (const k of docImageKeys(rec.doc)) {
+    const src = await blobFor(k);
+    const b = typeof src === 'function' ? await src() : src;
+    if (!b) throw new Error(`falta la imagen de la capa «${rec.doc.layers.find((l) => l.src === k)?.name ?? k}»`);
+    images[k] = await blobToDataUrl(b);
+  }
+  const fonts: Record<string, string> = {};
+  for (const f of rec.fonts) {
+    const b = await fontFor(f);
+    if (b) fonts[f] = await blobToDataUrl(b);
+  }
+  const file = { format: PROJECT_FILE_FORMAT, v: PROJECT_VERSION, project: rec, images, fonts };
+  return new Blob([JSON.stringify(file)], { type: 'application/json' });
+}
+
+/** Parses an exported project file. Throws with a readable message when it is not one. */
 export async function parseProjectFile(text: string): Promise<{ rec: ProjectRecord; images: Map<string, Blob>; fonts: Map<string, Blob> }> {
   let o: Record<string, unknown>;
   try {
@@ -215,7 +229,7 @@ export async function parseProjectFile(text: string): Promise<{ rec: ProjectReco
   } catch {
     throw new Error('no es un archivo de proyecto');
   }
-  if (o?.format !== PROJECT_FILE_FORMAT && o?.format !== LEGACY_FILE_FORMAT) throw new Error('no es un archivo de proyecto');
+  if (o?.format !== PROJECT_FILE_FORMAT) throw new Error('no es un archivo de proyecto');
   const rec = sanitizeRecord(o.project);
   if (!rec) throw new Error('el proyecto está dañado');
   const images = new Map<string, Blob>();

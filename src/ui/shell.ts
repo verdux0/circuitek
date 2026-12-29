@@ -7,7 +7,7 @@ import { Dock, PanelRegistry, type PanelDef } from './dock/dock';
 import { defaultLayout, focusPanel, isHidden, sanitizeLayout, setPanelVisible, type Layout, type PanelId } from './dock/layout';
 
 /** Panel sizes, folds, tabs and hidden panels survive a reload (validated on load). */
-export const LAYOUT_KEY = 'circuitek:layout';
+const LAYOUT_KEY = 'circuitek:layout';
 
 function loadLayout(): Layout {
   try {

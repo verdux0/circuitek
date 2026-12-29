@@ -2,15 +2,17 @@
  * Export settings and the pure maths behind them: file-name templates, settings sanitizing,
  * GIF delays (centiseconds), perfect-loop time maps and size estimates. No DOM: unit-tested.
  */
+import { asRecord, numberIn, oneOf } from '../validate';
 
 export type ExportFormat = 'png' | 'jpg' | 'gif' | 'mp4';
-export const FORMATS: ExportFormat[] = ['png', 'jpg', 'gif', 'mp4'];
+const FORMATS: ExportFormat[] = ['png', 'jpg', 'gif', 'mp4'];
 
 export type Dither = 'none' | 'bayer' | 'floyd';
 /** How a GIF made from video closes its loop. */
 export type LoopMode = 'crossfade' | 'pingpong' | 'trim';
-export type Mp4Quality = 'low' | 'medium' | 'high';
-export type SaveMode = 'download' | 'folder';
+const MP4_QUALITIES = ['original', 'high', 'medium', 'low'] as const;
+export type Mp4Quality = (typeof MP4_QUALITIES)[number];
+type SaveMode = 'download' | 'folder';
 
 export interface ExportSettings {
   format: ExportFormat;
@@ -56,55 +58,47 @@ export function defaultSettings(): ExportSettings {
     png: { scale: 1 },
     jpg: { quality: 92, scale: 1 },
     gif: { maxWidth: 480, fps: 20, colors: 128, dither: 'bayer', duration: 3, loop: 'crossfade', overlap: 0.25, repeat: 0 },
-    mp4: { height: 0, fps: 30, quality: 'medium', start: 0, end: 0, duration: 4, audio: true },
+    mp4: { height: 0, fps: 30, quality: 'original', start: 0, end: 0, duration: 4, audio: true },
   };
 }
 
 /* ------------------------------------ sanitizing ------------------------------------ */
 
-const clamp = (v: unknown, min: number, max: number, def: number, step = 0): number => {
-  let n = typeof v === 'number' && Number.isFinite(v) ? v : def;
-  n = Math.min(max, Math.max(min, n));
-  return step ? Math.round(n / step) * step : n;
-};
-const pick = <T extends string>(v: unknown, opts: readonly T[], def: T): T => (opts.includes(v as T) ? (v as T) : def);
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
-
 /** Validates settings read from storage (unknown keys dropped, ranges clamped, bad values → defaults). */
 export function sanitizeSettings(input: unknown): ExportSettings {
   const d = defaultSettings();
-  const o = obj(input);
-  const png = obj(o.png);
-  const jpg = obj(o.jpg);
-  const gif = obj(o.gif);
-  const mp4 = obj(o.mp4);
+  const o = asRecord(input);
+  const png = asRecord(o.png);
+  const jpg = asRecord(o.jpg);
+  const gif = asRecord(o.gif);
+  const mp4 = asRecord(o.mp4);
   const tpl = typeof o.template === 'string' && o.template.trim() ? o.template.slice(0, 200) : d.template;
-  const start = clamp(mp4.start, 0, 36000, 0);
-  let end = clamp(mp4.end, 0, 36000, 0);
+  const start = numberIn(mp4.start, 0, 36000, 0);
+  let end = numberIn(mp4.end, 0, 36000, 0);
   if (end && end <= start) end = 0;
   return {
-    format: pick(o.format, FORMATS, d.format),
+    format: oneOf(o.format, FORMATS, d.format),
     template: tpl,
-    save: pick(o.save, ['download', 'folder'] as const, d.save),
-    png: { scale: clamp(png.scale, 0.1, 4, d.png.scale) },
-    jpg: { quality: clamp(jpg.quality, 1, 100, d.jpg.quality, 1), scale: clamp(jpg.scale, 0.1, 4, d.jpg.scale) },
+    save: oneOf(o.save, ['download', 'folder'] as const, d.save),
+    png: { scale: numberIn(png.scale, 0.1, 4, d.png.scale) },
+    jpg: { quality: Math.round(numberIn(jpg.quality, 1, 100, d.jpg.quality)), scale: numberIn(jpg.scale, 0.1, 4, d.jpg.scale) },
     gif: {
-      maxWidth: clamp(gif.maxWidth, 16, 2048, d.gif.maxWidth, 1),
-      fps: clamp(gif.fps, 1, 50, d.gif.fps),
-      colors: clamp(gif.colors, 2, 256, d.gif.colors, 1),
-      dither: pick(gif.dither, ['none', 'bayer', 'floyd'] as const, d.gif.dither),
-      duration: clamp(gif.duration, 0.2, 60, d.gif.duration),
-      loop: pick(gif.loop, ['crossfade', 'pingpong', 'trim'] as const, d.gif.loop),
-      overlap: clamp(gif.overlap, 0.05, 0.5, d.gif.overlap),
-      repeat: clamp(gif.repeat, 0, 65535, d.gif.repeat, 1),
+      maxWidth: Math.round(numberIn(gif.maxWidth, 16, 2048, d.gif.maxWidth)),
+      fps: numberIn(gif.fps, 1, 50, d.gif.fps),
+      colors: Math.round(numberIn(gif.colors, 2, 256, d.gif.colors)),
+      dither: oneOf(gif.dither, ['none', 'bayer', 'floyd'] as const, d.gif.dither),
+      duration: numberIn(gif.duration, 0.2, 60, d.gif.duration),
+      loop: oneOf(gif.loop, ['crossfade', 'pingpong', 'trim'] as const, d.gif.loop),
+      overlap: numberIn(gif.overlap, 0.05, 0.5, d.gif.overlap),
+      repeat: Math.round(numberIn(gif.repeat, 0, 65535, d.gif.repeat)),
     },
     mp4: {
       height: [0, 360, 480, 720, 1080, 1440, 2160].includes(mp4.height as number) ? (mp4.height as number) : d.mp4.height,
       fps: [12, 15, 24, 25, 30, 50, 60].includes(mp4.fps as number) ? (mp4.fps as number) : d.mp4.fps,
-      quality: pick(mp4.quality, ['low', 'medium', 'high'] as const, d.mp4.quality),
+      quality: oneOf(mp4.quality, MP4_QUALITIES, d.mp4.quality),
       start,
       end,
-      duration: clamp(mp4.duration, 0.5, 120, d.mp4.duration),
+      duration: numberIn(mp4.duration, 0.5, 120, d.mp4.duration),
       audio: mp4.audio !== false,
     },
   };
@@ -123,11 +117,13 @@ export interface NameContext {
   height: number;
 }
 
+/** File name used when nothing better is known. */
+const DEFAULT_NAME = 'circuitek';
 const pad = (n: number, w = 2): string => String(n).padStart(w, '0');
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 
 /** Makes a string safe as a file name on Windows, macOS and Linux (no extension handling). */
-export function safeFileName(s: string, fallback = 'glitch'): string {
+export function safeFileName(s: string, fallback = DEFAULT_NAME): string {
   let out = s
     .normalize('NFC')
     // eslint-disable-next-line no-control-regex
@@ -147,7 +143,7 @@ export function safeFileName(s: string, fallback = 'glitch'): string {
 export function renderFileName(template: string, ctx: NameContext, ext: string): string {
   const d = ctx.date;
   const vals: Record<string, string> = {
-    nombre: ctx.name || 'glitch',
+    nombre: ctx.name || DEFAULT_NAME,
     seed: String(ctx.seed >>> 0),
     fecha: `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`,
     hora: `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`,
@@ -158,7 +154,7 @@ export function renderFileName(template: string, ctx: NameContext, ext: string):
   const filled = template.replace(/\{(\w+)\}/g, (m, k: string) => vals[k.toLowerCase()] ?? m);
   let base = safeFileName(filled);
   // The user may have typed the extension: do not double it.
-  if (base.toLowerCase().endsWith(`.${ext}`)) base = base.slice(0, -ext.length - 1) || 'glitch';
+  if (base.toLowerCase().endsWith(`.${ext}`)) base = base.slice(0, -ext.length - 1) || DEFAULT_NAME;
   return `${base}.${ext}`;
 }
 
@@ -176,7 +172,7 @@ export interface GifTiming {
 }
 
 /** Browsers turn delays ≤ 1 cs into 10 cs: 2 cs (50 fps) is the fastest reliable GIF. */
-export const GIF_MIN_DELAY = 2;
+const GIF_MIN_DELAY = 2;
 
 /**
  * Delays for n frames at `fps`. Whole centiseconds when 100/fps is an integer; otherwise
@@ -259,11 +255,15 @@ export function estimateGifBytes(w: number, h: number, frames: number, colors: n
   return Math.round(w * h * frames * (bits / 8) * k + frames * 30 + 800);
 }
 
-export const MP4_BPP: Record<Mp4Quality, number> = { low: 0.05, medium: 0.1, high: 0.2 };
+const MP4_BPP: Record<Mp4Quality, number> = { low: 0.05, medium: 0.1, high: 0.2, original: 0.4 };
 
-/** H.264 bitrate (bits/s) for a size, rate and quality (bits per pixel per frame). */
-export function mp4Bitrate(w: number, h: number, fps: number, q: Mp4Quality): number {
-  return Math.round(Math.min(80e6, Math.max(250e3, w * h * fps * MP4_BPP[q])));
+/**
+ * H.264 bitrate (bits/s) for a size, rate and quality (bits per pixel per frame). «original» never
+ * goes below the source video's own rate, `sourceRate` (bits per pixel per second, 0 = no video).
+ */
+export function mp4Bitrate(w: number, h: number, fps: number, q: Mp4Quality, sourceRate = 0): number {
+  const perPixel = Math.max(fps * MP4_BPP[q], q === 'original' ? sourceRate : 0);
+  return Math.round(Math.min(80e6, Math.max(250e3, w * h * perPixel)));
 }
 
 /** Even output size (H.264 needs even dimensions) for a document scaled to `height` (0 = original). */

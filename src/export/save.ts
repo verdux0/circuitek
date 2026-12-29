@@ -7,7 +7,6 @@
  *   the browser decides the folder (said in the UI).
  */
 import { createStore, del, get, set, type UseStore } from 'idb-keyval';
-import { migrateIdb } from '../legacy';
 
 export interface SaveSink {
   readonly name: string;
@@ -24,13 +23,11 @@ export const canPickFolder = (): boolean => typeof window !== 'undefined' && typ
 
 let store: UseStore | null = null;
 const handles = (): UseStore => (store ??= createStore('circuitek-export', 'handles'));
-const migrated = (): Promise<void> => migrateIdb('circuitek-export', 'handles', handles());
 
 /** The remembered export folder (null if none or not supported). */
 export async function savedFolder(): Promise<FileSystemDirectoryHandle | null> {
   if (!canPickFolder()) return null;
   try {
-    await migrated();
     return ((await get('folder', handles())) as FileSystemDirectoryHandle | undefined) ?? null;
   } catch {
     return null;
@@ -46,7 +43,7 @@ export async function rememberFolder(h: FileSystemDirectoryHandle | null): Promi
 }
 export async function pickFolder(): Promise<FileSystemDirectoryHandle | null> {
   try {
-    return (await window.showDirectoryPicker!({ id: 'glitch-export', mode: 'readwrite' })) ?? null;
+    return (await window.showDirectoryPicker!({ id: 'circuitek-export', mode: 'readwrite' })) ?? null;
   } catch {
     return null; // cancelled by the user
   }
@@ -74,7 +71,7 @@ async function exists(dir: FileSystemDirectoryHandle, name: string): Promise<boo
 }
 
 /** "name.ext", or "name (2).ext"… so an export never overwrites an existing file. */
-export async function freeName(dir: FileSystemDirectoryHandle, name: string): Promise<string> {
+async function freeName(dir: FileSystemDirectoryHandle, name: string): Promise<string> {
   if (!(await exists(dir, name))) return name;
   const dot = name.lastIndexOf('.');
   const base = dot > 0 ? name.slice(0, dot) : name;
@@ -165,6 +162,7 @@ export class DownloadSink implements SaveSink {
   }
 }
 
+/** Hands a file to the browser's downloads. */
 export function download(blob: Blob, name: string): void {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

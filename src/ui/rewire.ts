@@ -6,6 +6,7 @@
  * - `compact`: an inline mini board for the controls bar, with one slider per cable and an
  *   "expand" button that opens the full sheet.
  */
+import type { EditPhase } from '../doc';
 import { MAX_CABLES, PINS, PIN_INFO, findPair, pairLabel, type GlitchState, type Pin } from '../model';
 import { SliderRow } from './slider';
 import { ico } from './icons';
@@ -24,7 +25,7 @@ const PIN_POS: Record<Pin, [number, number]> = {
   TG: [444, 82], AB: [444, 150], HCLK: [444, 218],
 };
 
-export function cablePath(a: Pin, b: Pin): string {
+function cablePath(a: Pin, b: Pin): string {
   const [x1, y1] = PIN_POS[a];
   const [x2, y2] = PIN_POS[b];
   const sa = PIN_INFO[a].side;
@@ -40,7 +41,7 @@ export function cablePath(a: Pin, b: Pin): string {
 
 export interface RewireHost {
   state: () => GlitchState;
-  edit: (fn: (s: GlitchState) => void, phase: 'live' | 'end' | 'once') => void;
+  edit: (fn: (s: GlitchState) => void, phase: EditPhase) => void;
   toast: (msg: string) => void;
   /** compact mode: open the detailed view. */
   expand?: () => void;

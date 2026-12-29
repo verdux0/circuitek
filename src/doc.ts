@@ -7,27 +7,12 @@ import type { TextProps } from './text';
 import { sanitizeState, type GlitchState } from './model';
 import { DEFAULT_TEXT } from './text';
 import { flipCrop, resizeCrop, rotateCrop, sanitizeCrop, type CropRect } from './crop';
+import { isBlend, type Blend } from './blend';
 import { cloneStyle, sanitizeLight, sanitizeStyle, type GlobalLight, type LayerStyle } from './layerstyle';
+import { numberIn } from './validate';
 
-export const BLENDS = [
-  ['source-over', 'Normal'],
-  ['multiply', 'Multiplicar'],
-  ['screen', 'Trama'],
-  ['overlay', 'Superponer'],
-  ['darken', 'Oscurecer'],
-  ['lighten', 'Aclarar'],
-  ['color-dodge', 'Sobreexponer color'],
-  ['color-burn', 'Subexponer color'],
-  ['hard-light', 'Luz fuerte'],
-  ['soft-light', 'Luz suave'],
-  ['difference', 'Diferencia'],
-  ['exclusion', 'Exclusión'],
-  ['hue', 'Tono'],
-  ['saturation', 'Saturación'],
-  ['color', 'Color'],
-  ['luminosity', 'Luminosidad'],
-] as const;
-export type Blend = (typeof BLENDS)[number][0];
+/** How an edit reaches the history: 'live' = mid-drag, 'end' = drag finished (one undo step), 'once' = a single action. */
+export type EditPhase = 'live' | 'end' | 'once';
 
 export interface Layer {
   id: string;
@@ -69,7 +54,7 @@ export interface Layer {
  * «Movimiento»), which starts paused on the base state. Older documents stored an `animate`
  * switch per layer; it is ignored on load.
  */
-export interface LayerMedia {
+interface LayerMedia {
   kind: 'video' | 'gif';
 }
 
@@ -139,6 +124,13 @@ export function fxTargetId(d: DocState): string | null {
 /** Offset (document px) of each successive paste / duplicate, so copies do not hide each other. */
 export const PASTE_OFFSET = 24;
 
+/** Puts a new layer above the active one (on top when none is) and selects it. */
+export function insertAboveActive(d: DocState, l: Layer): void {
+  const i = d.layers.findIndex((x) => x.id === d.active);
+  d.layers.splice(i < 0 ? d.layers.length : i + 1, 0, l);
+  d.active = l.id;
+}
+
 /**
  * Inserts a copy of `src` (a layer from the clipboard, possibly of another document) above
  * the active layer, shifted by `n` paste offsets, and makes it active. Returns the new layer.
@@ -147,9 +139,7 @@ export function pasteLayer(d: DocState, src: Layer, n = 1): Layer {
   const copy: Layer = { ...cloneLayer(src), id: newId(), locked: false, visible: true };
   copy.x = src.x + PASTE_OFFSET * n;
   copy.y = src.y + PASTE_OFFSET * n;
-  const i = d.layers.findIndex((x) => x.id === d.active);
-  d.layers.splice(i < 0 ? d.layers.length : i + 1, 0, copy);
-  d.active = copy.id;
+  insertAboveActive(d, copy);
   return copy;
 }
 
@@ -203,7 +193,7 @@ export function fromLinear(a: number, b: number, c: number, d: number, flipX: bo
 }
 
 /** Scale that makes a w×h box fit inside (contain) or cover the document. */
-export function fitScale(d: DocState, w: number, h: number, mode: 'contain' | 'cover'): number {
+function fitScale(d: DocState, w: number, h: number, mode: 'contain' | 'cover'): number {
   const kx = d.w / w;
   const ky = d.h / h;
   return mode === 'contain' ? Math.min(kx, ky) : Math.max(kx, ky);
@@ -370,10 +360,9 @@ export interface BitmapSource {
 
 /* ------------------------------ validation (stored sessions) ------------------------------ */
 
-const num = (v: unknown, d: number, min = -1e7, max = 1e7): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d);
+const num = (v: unknown, d: number, min = -1e7, max = 1e7): number => numberIn(v, min, max, d);
 const str = (v: unknown, d: string, max = 200): string => (typeof v === 'string' ? v.slice(0, max) : d);
 const HEX = /^#[0-9a-f]{6}$/i;
-const BLEND_SET = new Set<string>(BLENDS.map((b) => b[0]));
 
 /** Validates a document read from storage (unknown keys dropped, ranges clamped). */
 export function sanitizeDoc(input: unknown): DocState {
@@ -411,7 +400,7 @@ export function sanitizeDoc(input: unknown): DocState {
       opacity: num(r.opacity, 1, 0, 1),
       visible: r.visible !== false,
       locked: r.locked === true,
-      blend: BLEND_SET.has(r.blend as string) ? (r.blend as Blend) : 'source-over',
+      blend: isBlend(r.blend) ? r.blend : 'source-over',
       fx: sanitizeState(r.fx),
     };
     if (r.autoName !== undefined) l.autoName = r.autoName !== false;

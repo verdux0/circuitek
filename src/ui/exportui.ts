@@ -9,14 +9,15 @@ import type { Motion } from '../model';
 import type { ContextMenu } from './contextmenu';
 import { ico } from './icons';
 import {
-  DEFAULT_TEMPLATE, EXT, GIF_EXACT_FPS, defaultSettings, estimateGifBytes, fmtBytes, mp4Bitrate, renderFileName, sanitizeSettings,
+  DEFAULT_TEMPLATE, EXT, GIF_EXACT_FPS, defaultSettings, estimateGifBytes, fmtBytes, renderFileName, sanitizeSettings,
   type ExportFormat, type ExportSettings,
 } from '../export/settings';
 import {
   Cancelled, alphaVideoSupported, audioStatus, capsForDoc, docInfo, exportGif, exportStill, exportVideo, planGif, planVideo, videoCaps,
-  type ExportHost, type VideoCaps,
+  type DocInfo, type ExportHost, type VideoCaps,
 } from '../export/exporter';
 import { DownloadSink, FolderSink, canPickFolder, ensurePermission, pickFolder, rememberFolder, savedFolder, type SaveSink } from '../export/save';
+import { escapeHtml } from './dom';
 
 export interface ExportUiHost extends ExportHost {
   doc(): DocState;
@@ -35,7 +36,7 @@ export interface ExportUiHost extends ExportHost {
 const STORE_KEY = 'circuitek:export';
 const LABEL: Record<ExportFormat, string> = { png: 'PNG', jpg: 'JPG', gif: 'GIF', mp4: 'MP4' };
 /** Hard cap for animated exports (frames). */
-export const MAX_FRAMES = 3600;
+const MAX_FRAMES = 3600;
 const WARN_FRAMES = 1500;
 const WARN_GIF_BYTES = 40e6;
 
@@ -48,8 +49,38 @@ function loadDefaults(): ExportSettings {
   }
 }
 
-const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const fmtNum = (v: number, d = 1): string => (Math.round(v * 10 ** d) / 10 ** d).toLocaleString('es-ES');
+
+/** Reads every field of the dialog into `s` (validated). */
+function readFields(el: HTMLElement, s: ExportSettings): void {
+  const value = (sel: string) => el.querySelector<HTMLInputElement | HTMLSelectElement>(sel)?.value;
+  const num = (id: string, d: number) => {
+    const v = Number(value(`#${id}`));
+    return Number.isFinite(v) ? v : d;
+  };
+  s.template = value('#ex-tpl') || DEFAULT_TEMPLATE;
+  s.save = value('input[name="ex-save"]:checked') === 'folder' ? 'folder' : 'download';
+  if (s.format === 'png') s.png.scale = num('ex-scale', 1);
+  if (s.format === 'jpg') {
+    s.jpg.scale = num('ex-scale', 1);
+    s.jpg.quality = num('ex-quality', 92);
+  }
+  if (s.format === 'gif') {
+    Object.assign(s.gif, {
+      maxWidth: num('ex-gw', s.gif.maxWidth), fps: num('ex-gfps', s.gif.fps), colors: num('ex-colors', s.gif.colors),
+      dither: value('#ex-dither'), duration: num('ex-dur', s.gif.duration), repeat: num('ex-repeat', 0),
+      loop: value('input[name="ex-loop"]:checked') ?? s.gif.loop,
+      overlap: num('ex-overlap', s.gif.overlap * 100) / 100,
+    });
+  }
+  if (s.format === 'mp4') {
+    Object.assign(s.mp4, {
+      height: num('ex-mh', 0), fps: num('ex-mfps', 30), quality: value('#ex-mq'), start: num('ex-start', 0), end: num('ex-end', 0),
+      duration: num('ex-mdur', s.mp4.duration), audio: !!el.querySelector<HTMLInputElement>('#ex-audio')?.checked,
+    });
+  }
+  Object.assign(s, sanitizeSettings(s));
+}
 
 export class ExportUI {
   /** Saved defaults: the values every export window starts with. */
@@ -88,7 +119,7 @@ export class ExportUI {
     const doc = this.host.doc();
     if (!doc.layers.length) return 'Importa una imagen, GIF o vídeo primero';
     if (format === 'png' || format === 'jpg') return null;
-    const info = docInfo(doc, this.host.players);
+    const info = docInfo(doc, this.host);
     if (!info.media && !info.generated) return 'Sin nada animado: añade efectos a una capa o importa un GIF / vídeo';
     if (format === 'mp4' && this.vcaps && !this.vcaps.container) return this.vcaps.reason;
     return null;
@@ -121,7 +152,7 @@ export class ExportUI {
   /** Output size the settings will produce (for the name preview and the notes). */
   private outSize(s: ExportSettings): [number, number] {
     const doc = this.host.doc();
-    const info = docInfo(doc, this.host.players);
+    const info = docInfo(doc, this.host);
     if (s.format === 'gif') {
       const p = planGif(doc, info, s);
       return [p.w, p.h];
@@ -188,32 +219,37 @@ export class ExportUI {
     this.running?.abort();
   }
 
-  /** Main button: the default format and settings, no dialog. */
-  async runDefault(): Promise<boolean> {
-    if (this.running) return false;
-    const ov = document.getElementById('progress')!;
-    const msg = document.getElementById('progress-msg')!;
-    const bar = document.getElementById('progress-bar') as HTMLProgressElement | null;
-    ov.hidden = false;
-    try {
-      return await this.run(this.defaults, {
-        progress: (f, m) => {
-          msg.textContent = `${LABEL[this.defaults.format]} · ${m}…`;
-          if (bar) bar.value = f;
-        },
-      });
-    } finally {
-      ov.hidden = true;
-      if (bar) bar.value = 0;
-    }
-  }
-
   /* ------------------------------------ dialog ------------------------------------ */
 
   openDialog(format: ExportFormat): void {
     this.closeDialog();
-    const s: ExportSettings = sanitizeSettings({ ...this.defaults, format });
-    const info = docInfo(this.host.doc(), this.host.players);
+    const info = docInfo(this.host.doc(), this.host);
+    const s = this.startSettings(format, info);
+    const el = document.createElement('div');
+    el.className = 'sheet-backdrop export-backdrop';
+    el.innerHTML = this.dialogHtml(s, info.media);
+    document.body.append(el);
+    this.dialog = el;
+    const read = (): void => {
+      readFields(el, s);
+      this.refreshDialog(el, s, info);
+    };
+    el.addEventListener('input', read);
+    el.addEventListener('change', read);
+    read();
+    if (format === 'mp4') void this.checkAudio(el).then(read);
+    this.wireOptions(el, format, read);
+    this.wireClose(el);
+    el.querySelector('#ex-go')!.addEventListener('click', () => {
+      read();
+      void this.runFromDialog(el, s, read);
+    });
+    el.querySelector<HTMLElement>('.ex-body')!.querySelector<HTMLElement>('input, select')?.focus();
+  }
+
+  /** The saved defaults, adapted to the document. */
+  private startSettings(format: ExportFormat, info: DocInfo): ExportSettings {
+    const s = sanitizeSettings({ ...this.defaults, format });
     // Generated animation: the loop the preview plays (seconds × fps of «Movimiento»), so the
     // GIF matches the preview frame by frame; the MP4 keeps its own rate over the same loop.
     const motion = !info.media && info.generated ? this.host.motion() : null;
@@ -222,84 +258,40 @@ export class ExportUI {
       s.gif.fps = motion.fps;
       s.mp4.duration = motion.seconds;
     }
-    const el = document.createElement('div');
-    el.className = 'sheet-backdrop export-backdrop';
-    el.innerHTML = this.dialogHtml(s, info.media);
-    document.body.append(el);
-    this.dialog = el;
-    const $ = <T extends HTMLElement>(sel: string) => el.querySelector<T>(sel)!;
-    const go = $<HTMLButtonElement>('#ex-go');
-    const cancel = $<HTMLButtonElement>('#ex-cancel');
-    const note = $('#ex-note');
-    const nameOut = $('#ex-name');
-
-    /** Reads every field into `s` and refreshes the preview and notes. */
-    const read = (): void => {
-      const num = (id: string, d: number) => {
-        const v = Number(el.querySelector<HTMLInputElement>(`#${id}`)?.value);
-        return Number.isFinite(v) ? v : d;
-      };
-      const val = (id: string) => el.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`)?.value;
-      const chk = (id: string) => !!el.querySelector<HTMLInputElement>(`#${id}`)?.checked;
-      s.template = $<HTMLInputElement>('#ex-tpl').value || DEFAULT_TEMPLATE;
-      s.save = el.querySelector<HTMLInputElement>('input[name="ex-save"]:checked')?.value === 'folder' ? 'folder' : 'download';
-      if (format === 'png') s.png.scale = num('ex-scale', 1);
-      if (format === 'jpg') {
-        s.jpg.scale = num('ex-scale', 1);
-        s.jpg.quality = num('ex-quality', 92);
-      }
-      if (format === 'gif') {
-        Object.assign(s.gif, {
-          maxWidth: num('ex-gw', s.gif.maxWidth), fps: num('ex-gfps', s.gif.fps), colors: num('ex-colors', s.gif.colors),
-          dither: val('ex-dither'), duration: num('ex-dur', s.gif.duration), repeat: num('ex-repeat', 0),
-          loop: el.querySelector<HTMLInputElement>('input[name="ex-loop"]:checked')?.value ?? s.gif.loop,
-          overlap: num('ex-overlap', s.gif.overlap * 100) / 100,
-        });
-      }
-      if (format === 'mp4') {
-        Object.assign(s.mp4, {
-          height: num('ex-mh', 0), fps: num('ex-mfps', 30), quality: val('ex-mq'), start: num('ex-start', 0), end: num('ex-end', 0),
-          duration: num('ex-mdur', s.mp4.duration), audio: chk('ex-audio'),
-        });
-      }
-      Object.assign(s, sanitizeSettings(s));
-      const ov = el.querySelector<HTMLElement>('.ex-overlap-row');
-      if (ov) ov.hidden = s.gif.loop !== 'crossfade';
-      const q = el.querySelector('#ex-quality-v');
-      if (q) q.textContent = String(s.jpg.quality);
-      const c = el.querySelector('#ex-colors-v');
-      if (c) c.textContent = String(s.gif.colors);
-      const [w, h] = this.outSize(s);
-      nameOut.textContent = this.nameFor(s, w, h);
-      note.innerHTML = this.notes(s, info).map((n) => `<span class="${n.warn ? 'ex-warn' : ''}">${n.text}</span>`).join('');
-      go.disabled = this.notes(s, info).some((n) => n.block);
-      const folderName = el.querySelector('#ex-folder-name');
-      if (folderName) folderName.textContent = this.folder ? `«${this.folder.name}»` : 'sin elegir';
+    return s;
+  }
+  /** Settings → file name, notes and which fields and buttons apply. */
+  private refreshDialog(el: HTMLElement, s: ExportSettings, info: DocInfo): void {
+    const setText = (sel: string, text: string): void => {
+      const x = el.querySelector(sel);
+      if (x) x.textContent = text;
     };
-    el.addEventListener('input', read);
-    el.addEventListener('change', read);
-    read();
-
-    if (format === 'mp4') {
-      const a = $('#ex-audio-why');
-      const box = el.querySelector<HTMLInputElement>('#ex-audio');
-      void (async () => {
-        const caps = this.vcaps ?? (await videoCaps());
-        const st = caps.container ? await audioStatus(this.host.doc(), this.host, caps.container) : { ok: false, reason: caps.reason };
-        a.textContent = st.ok ? `Se incluye el audio del vídeo (${st.codec?.toUpperCase()}).` : `${st.reason}`;
-        if (box) {
-          box.disabled = !st.ok;
-          if (!st.ok) box.checked = false;
-        }
-        read();
-      })();
-    }
-
+    const overlap = el.querySelector<HTMLElement>('.ex-overlap-row');
+    if (overlap) overlap.hidden = s.gif.loop !== 'crossfade';
+    setText('#ex-quality-v', String(s.jpg.quality));
+    setText('#ex-colors-v', String(s.gif.colors));
+    setText('#ex-name', this.nameFor(s, ...this.outSize(s)));
+    setText('#ex-folder-name', this.folder ? `«${this.folder.name}»` : 'sin elegir');
+    const notes = this.notes(s, info);
+    el.querySelector('#ex-note')!.innerHTML = notes.map((n) => `<span class="${n.warn ? 'ex-warn' : ''}">${n.text}</span>`).join('');
+    el.querySelector<HTMLButtonElement>('#ex-go')!.disabled = notes.some((n) => n.block);
+  }
+  /** MP4: says whether the video's audio can go in, and why not. */
+  private async checkAudio(el: HTMLElement): Promise<void> {
+    const caps = this.vcaps ?? (await videoCaps());
+    const st = caps.container ? await audioStatus(this.host.doc(), this.host, caps.container) : { ok: false, reason: caps.reason };
+    el.querySelector('#ex-audio-why')!.textContent = st.ok ? `Se incluye el audio del vídeo (${st.codec?.toUpperCase()}).` : `${st.reason}`;
+    const box = el.querySelector<HTMLInputElement>('#ex-audio');
+    if (!box) return;
+    box.disabled = !st.ok;
+    if (!st.ok) box.checked = false;
+  }
+  /** «Elegir carpeta…» and «Restablecer». */
+  private wireOptions(el: HTMLElement, format: ExportFormat, read: () => void): void {
     el.querySelector('#ex-pick')?.addEventListener('click', async () => {
       const h = await pickFolder();
       if (h) {
-        this.folder = h;
-        await rememberFolder(h);
+        await this.setFolder(h);
         el.querySelector<HTMLInputElement>('input[name="ex-save"][value="folder"]')!.checked = true;
       }
       read();
@@ -311,12 +303,14 @@ export class ExportUI {
       } catch {
         /* ignore */
       }
-      this.folder = null;
-      await rememberFolder(null);
+      await this.setFolder(null);
       this.host.toast('Exportación: ajustes de fábrica restablecidos');
       this.openDialog(format);
     });
-    const close = () => {
+  }
+  /** Every way to close: while an export runs they cancel it instead. */
+  private wireClose(el: HTMLElement): void {
+    const close = (): void => {
       if (this.running) return this.cancel();
       this.closeDialog();
     };
@@ -325,31 +319,31 @@ export class ExportUI {
       if (t === el || t.closest('[data-act="close"]')) close();
     });
     el.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        close();
-      }
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      close();
     });
-    cancel.addEventListener('click', close);
-    go.addEventListener('click', async () => {
+    el.querySelector('#ex-cancel')!.addEventListener('click', close);
+  }
+  /** Exports with the dialog open: progress inside it, and it stays (editable again) if it fails. */
+  private async runFromDialog(el: HTMLElement, s: ExportSettings, read: () => void): Promise<void> {
+    const setRunning = (on: boolean): void => {
+      el.classList.toggle('running', on);
+      el.querySelector('#ex-cancel')!.textContent = on ? 'Cancelar exportación' : 'Cerrar';
+      el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('.ex-body input, .ex-body select, .ex-body button, #ex-go').forEach((x) => (x.disabled = on));
+    };
+    const bar = el.querySelector<HTMLProgressElement>('#ex-bar')!;
+    const msg = el.querySelector('#ex-msg')!;
+    const makeDefault = el.querySelector<HTMLInputElement>('#ex-default')!.checked;
+    setRunning(true);
+    const ok = await this.run(s, { progress: (f, m) => { bar.value = f; msg.textContent = m; } });
+    if (ok) {
+      if (makeDefault) this.saveDefaults(s);
+      this.closeDialog();
+    } else if (this.dialog === el) {
+      setRunning(false);
       read();
-      const def = $<HTMLInputElement>('#ex-default').checked;
-      el.classList.add('running');
-      const bar = $<HTMLProgressElement>('#ex-bar');
-      const msg = $('#ex-msg');
-      cancel.textContent = 'Cancelar exportación';
-      el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('.ex-body input, .ex-body select, .ex-body button, #ex-go').forEach((x) => (x.disabled = true));
-      const ok = await this.run(s, { progress: (f, m) => { bar.value = f; msg.textContent = m; } });
-      if (ok && def) this.saveDefaults(s);
-      if (ok) this.closeDialog();
-      else if (this.dialog === el) {
-        el.classList.remove('running');
-        cancel.textContent = 'Cerrar';
-        el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('.ex-body input, .ex-body select, .ex-body button, #ex-go').forEach((x) => (x.disabled = false));
-        read();
-      }
-    });
-    $<HTMLElement>('.ex-body').querySelector<HTMLElement>('input, select')?.focus();
+    }
   }
 
   saveDefaults(s: ExportSettings): void {
@@ -367,7 +361,7 @@ export class ExportUI {
   }
 
   /** Lines under the options: what will be produced, and warnings. `block` disables Export. */
-  private notes(s: ExportSettings, info: ReturnType<typeof docInfo>): { text: string; warn?: boolean; block?: boolean }[] {
+  private notes(s: ExportSettings, info: DocInfo): { text: string; warn?: boolean; block?: boolean }[] {
     const doc = this.host.doc();
     const out: { text: string; warn?: boolean; block?: boolean }[] = [];
     const [w, h] = this.outSize(s);
@@ -396,7 +390,7 @@ export class ExportUI {
     } else {
       const p = planVideo(doc, info, s);
       const codec = this.vcaps?.container === 'webm' ? (this.vcaps.alpha ? 'VP9 con alfa (WebM)' : 'VP9 (WebM)') : 'H.264';
-      out.push({ text: `${p.w}×${p.h} · ${p.fps} fps · ${fmtNum(p.end - p.start)} s · ${p.frames} fotogramas · ${codec} ≈ ${fmtNum(mp4Bitrate(p.w, p.h, p.fps, s.mp4.quality) / 1e6)} Mb/s` });
+      out.push({ text: `${p.w}×${p.h} · ${p.fps} fps · ${fmtNum(p.end - p.start)} s · ${p.frames} fotogramas · ${codec} ≈ ${fmtNum(p.bitrate / 1e6)} Mb/s` });
       if (this.vcaps?.note) out.push({ text: this.vcaps.note, warn: !this.vcaps.alpha });
       else if (this.vcaps?.container === 'webm') out.push({ text: this.vcaps.reason, warn: true });
       if (p.frames > WARN_FRAMES) out.push({ text: `${p.frames} fotogramas: tardará (cada fotograma pasa por todo el pipeline).`, warn: true });
@@ -437,7 +431,7 @@ export class ExportUI {
       opts = `
       <label class="ex-field"><span>Resolución</span><select id="ex-mh">${[[0, 'Original'], [2160, '2160p'], [1440, '1440p'], [1080, '1080p'], [720, '720p'], [480, '480p'], [360, '360p']].map(([v, l]) => `<option value="${v}"${v === m.height ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="ex-field"><span>fps</span><select id="ex-mfps">${[12, 15, 24, 25, 30, 50, 60].map((v) => `<option value="${v}"${v === m.fps ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label class="ex-field"><span>Calidad</span><select id="ex-mq">${[['low', 'Baja'], ['medium', 'Media'], ['high', 'Alta']].map(([v, l]) => `<option value="${v}"${v === m.quality ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="ex-field"><span>Calidad</span><select id="ex-mq">${[['original', 'Original'], ['high', 'Alta'], ['medium', 'Media'], ['low', 'Baja']].map(([v, l]) => `<option value="${v}"${v === m.quality ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       ${media ? `<label class="ex-field"><span>Desde (s)</span><input id="ex-start" type="number" min="0" step="0.1" value="${m.start}" /></label>
       <label class="ex-field"><span>Hasta (s, 0 = final)</span><input id="ex-end" type="number" min="0" step="0.1" value="${m.end}" /></label>
       <label class="ex-check"><input id="ex-audio" type="checkbox"${m.audio ? ' checked' : ''} /> Audio <small id="ex-audio-why">comprobando…</small></label>`
@@ -455,7 +449,7 @@ export class ExportUI {
           <fieldset class="ex-opts"><legend>Propiedades</legend>${opts}</fieldset>
           <p class="ex-note" id="ex-note" aria-live="polite"></p>
           <fieldset class="ex-file"><legend>Archivo</legend>
-            <label class="ex-field ex-wide"><span>Nombre</span><input id="ex-tpl" type="text" spellcheck="false" value="${esc(s.template)}" aria-describedby="ex-tokens" /></label>
+            <label class="ex-field ex-wide"><span>Nombre</span><input id="ex-tpl" type="text" spellcheck="false" value="${escapeHtml(s.template)}" aria-describedby="ex-tokens" /></label>
             <p class="ex-preview">→ <output id="ex-name" aria-live="polite"></output></p>
             <p class="ex-small" id="ex-tokens">Variables: {nombre} {seed} {fecha} {hora} {formato} {ancho} {alto}</p>
             ${fsa ? `<div class="ex-save" role="radiogroup" aria-label="Ubicación">

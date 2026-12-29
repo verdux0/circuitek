@@ -450,10 +450,4 @@ export class Viewport {
     this.viewLayer.imageSmoothingEnabled(k < 2);
     this.stage.batchDraw();
   }
-
-  /** The world-space size on screen of one document pixel (for adaptive preview resolution). */
-  get docPixelsOnScreen(): number {
-    const d = this.host.doc();
-    return d.w * this.zoom * (window.devicePixelRatio || 1);
-  }
 }
