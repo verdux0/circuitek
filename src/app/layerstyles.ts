@@ -1,7 +1,7 @@
 /** «Estilo de capa»: the shadows and glows of a layer (dialog, clear, show / hide them all). */
 import { getLayer } from '../doc';
-import { addedEffects, cloneStyle, defaultStyle, type EffectKey } from '../layerstyle';
-import { StyleDialog } from '../ui/styledialog';
+import { addedEffects, type EffectKey } from '../layerstyle';
+import { StyleDialog, cloneLook } from '../ui/styledialog';
 import { toast } from '../ui/toast';
 import type { DocumentStore } from './document';
 
@@ -11,28 +11,17 @@ export class LayerStyles {
   constructor(private readonly store: DocumentStore, private readonly closeText: () => void) {
     this.dialog = new StyleDialog({
       doc: () => store.doc,
-      edit: (id, fn) =>
+      show: (id, look) =>
         store.editDoc((d) => {
           const l = getLayer(d, id);
           if (!l) return;
-          l.style ??= defaultStyle();
-          fn(l.style, d);
+          const { style, light } = cloneLook(look);
+          if (style) l.style = style;
+          else delete l.style;
+          if (light) d.light = light;
+          else delete d.light;
         }, 'live'),
-      finish: (id, commit, before) => {
-        if (!commit) {
-          // Cancel: back to the style and light the dialog started with (then no undo step is left).
-          store.editDoc((d) => {
-            const l = getLayer(d, id);
-            if (l) {
-              if (before.style) l.style = cloneStyle(before.style);
-              else delete l.style;
-            }
-            if (before.light) d.light = { ...before.light };
-            else delete d.light;
-          }, 'live');
-        }
-        store.editDoc(() => {}, 'end');
-      },
+      finish: () => store.editDoc(() => {}, 'end'),
     });
   }
 

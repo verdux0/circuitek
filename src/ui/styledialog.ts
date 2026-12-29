@@ -1,7 +1,8 @@
 /**
  * «Estilo de capa» (Photoshop / Photopea model): a list of effects with their checkbox on the
- * left, the settings of the selected effect on the right. Every change shows live on the canvas
- * (one 'live' edit); «Aceptar» commits the whole visit as ONE undo step, «Cancelar» / Esc / ×
+ * left, the settings of the selected effect on the right. The dialog edits its own copy of the
+ * style; with «Previsualizar» every change shows live on the canvas, without it the canvas keeps
+ * the style the layer had. «Aceptar» commits the whole visit as ONE undo step, «Cancelar» / Esc / ×
  * puts the style back as it was. On phones the window is a bottom sheet (CSS).
  *
  * Global light: in a shadow with «Usar luz global», the angle edited is the document's light, so
@@ -19,11 +20,18 @@ import { escapeHtml } from './dom';
 
 export interface StyleHost {
   doc(): DocState;
-  /** Edits the layer's style (created with the defaults when missing); 'live' = no undo step yet. */
-  edit(id: string, fn: (s: LayerStyle, d: DocState) => void): void;
-  /** Ends the visit: commit (one undo step) or put back the style / light it started with. */
-  finish(id: string, commit: boolean, before: { style: LayerStyle | undefined; light: GlobalLight | undefined }): void;
+  /** Puts a style and light in the document, without an undo step yet. */
+  show(id: string, look: Look): void;
+  /** Ends the visit: one undo step if what is shown differs from the start. */
+  finish(): void;
 }
+
+/** What the dialog edits: the layer's style (none = never had one) and the document's light. */
+export interface Look {
+  style?: LayerStyle;
+  light?: GlobalLight;
+}
+export const cloneLook = ({ style, light }: Look): Look => ({ style: style && cloneStyle(style), light: light && { ...light } });
 
 /** Any of the four effects, seen with every setting some of them have. */
 type AnyFx = ShadowFx & GlowFx & InnerGlowFx & { knockout?: boolean };
@@ -35,6 +43,10 @@ export class StyleDialog {
   private list!: HTMLElement;
   private settings!: HTMLElement;
   private enabled!: HTMLInputElement;
+  /** The look when the dialog opened, and the one being edited. */
+  private before: Look = {};
+  private draft: Look = {};
+  private preview = true;
 
   constructor(private host: StyleHost) {}
 
@@ -48,8 +60,10 @@ export class StyleDialog {
     const l = getLayer(d, id);
     if (!l || this.win) return;
     this.id = id;
-    const before = { style: l.style ? cloneStyle(l.style) : undefined, light: d.light ? { ...d.light } : undefined };
-    const s = l.style ?? defaultStyle();
+    this.before = cloneLook({ style: l.style, light: d.light });
+    this.draft = cloneLook(this.before);
+    this.preview = true;
+    const s = this.style();
     this.sel = focus ?? EFFECTS.find((e) => s[e.key].on)?.key ?? 'dropShadow';
     const body = document.createElement('div');
     body.className = 'st';
@@ -67,6 +81,7 @@ export class StyleDialog {
         <section class="st-settings" aria-live="polite"></section>
       </div>
       <div class="st-foot">
+        <label class="st-chk" title="Muestra los cambios en el lienzo. Sin marcar, la capa se ve como estaba hasta que aceptes"><input type="checkbox" class="st-preview" checked /> Previsualizar</label>
         <label class="st-chk"><input type="checkbox" class="st-enabled" /> Mostrar efectos</label>
         <span class="st-scale">
           <label for="st-scale-v">Escalar efectos</label>
@@ -88,9 +103,11 @@ export class StyleDialog {
       title: 'Estilo de capa',
       body,
       className: 'win-style',
+      movable: true,
       onClose: () => {
         this.win = null;
-        this.host.finish(this.id, committed, before);
+        this.host.show(this.id, committed ? this.draft : this.before);
+        this.host.finish();
       },
     });
     // The title is set as text: the layer name may come from a file name or a project file.
@@ -110,6 +127,10 @@ export class StyleDialog {
       this.sel = EFFECTS.find((x) => p.style[x.key].on)?.key ?? this.sel;
       this.render();
     });
+    body.querySelector<HTMLInputElement>('.st-preview')!.addEventListener('change', (e) => {
+      this.preview = (e.target as HTMLInputElement).checked;
+      this.host.show(this.id, this.preview ? this.draft : this.before);
+    });
     this.enabled.addEventListener('change', () => this.edit((st) => (st.enabled = this.enabled.checked)));
     body.querySelector('.st-scale-go')!.addEventListener('click', () => {
       const k = Number(body.querySelector<HTMLInputElement>('#st-scale-v')!.value) / 100;
@@ -125,11 +146,12 @@ export class StyleDialog {
   }
 
   private style(): LayerStyle {
-    return getLayer(this.host.doc(), this.id)?.style ?? defaultStyle();
+    return this.draft.style ?? defaultStyle();
   }
 
-  private edit(fn: (s: LayerStyle, d: DocState) => void): void {
-    this.host.edit(this.id, fn);
+  private edit(fn: (s: LayerStyle, look: Look) => void): void {
+    fn((this.draft.style ??= defaultStyle()), this.draft);
+    if (this.preview) this.host.show(this.id, this.draft);
     this.renderList();
   }
 
@@ -189,11 +211,11 @@ export class StyleDialog {
     if (this.sel === 'dropShadow') fields(this.settings).check('La capa recorta la sombra', style.dropShadow.knockout, (on) => this.set((f) => (f.knockout = on)));
   }
   /** Changes the selected effect (which also turns it on). */
-  private set(fn: (f: AnyFx, d: DocState) => void): void {
-    this.edit((st, d) => {
+  private set(fn: (f: AnyFx, look: Look) => void): void {
+    this.edit((st, look) => {
       const fx = st[this.sel] as AnyFx;
       fx.on = true;
-      fn(fx, d);
+      fn(fx, look);
     });
   }
   private renderBlend(fx: FxBase): void {
@@ -214,18 +236,18 @@ export class StyleDialog {
     this.renderBlend(fx);
     color('Color', fx.color, (v) => this.set((f) => (f.color = v)));
     this.renderOpacity(fx);
-    const light = this.host.doc().light?.angle ?? DEFAULT_LIGHT;
+    const light = this.draft.light?.angle ?? DEFAULT_LIGHT;
     slider(fx.useGlobal ? 'Ángulo (luz global)' : 'Ángulo', -180, 180, fx.useGlobal ? light : fx.angle, DEFAULT_LIGHT, '°', (v) =>
-      this.set((f, d) => {
+      this.set((f, look) => {
         // With global light the document's light turns: every effect that uses it follows.
-        if (f.useGlobal) d.light = { angle: v };
+        if (f.useGlobal) look.light = { angle: v };
         else f.angle = v;
       }),
       'Dirección de la luz: la sombra cae hacia el lado contrario.');
     check('Usar luz global', fx.useGlobal, (on) => {
-      this.set((f, d) => {
+      this.set((f, look) => {
         // Switching keeps the shadow where it is: the angle it had becomes the new one.
-        if (on) f.angle = d.light?.angle ?? DEFAULT_LIGHT;
+        if (on) f.angle = look.light?.angle ?? DEFAULT_LIGHT;
         f.useGlobal = on;
       });
       this.renderSettings();

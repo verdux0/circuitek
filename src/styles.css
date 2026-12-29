@@ -118,6 +118,8 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 /* ======================= floating windows (dialogs) ======================= */
 .win-backdrop { position: fixed; inset: 0; z-index: var(--z-sheet); background: var(--c-overlay); display: grid; place-items: center; padding: var(--sp-6); }
 .win { min-width: min(calc(var(--menu-w) * 1.6), 100%); max-width: 100%; max-height: 100%; display: flex; flex-direction: column; background: var(--c-raised); box-shadow: var(--shadow-float); }
+.win-movable { background: none; }
+.win-movable .win-title { cursor: move; touch-action: none; user-select: none; }
 .win-title, .sheet-head {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: calc(var(--h-panel-head) + var(--sp-2));
   padding: 0 0 0 var(--sp-5); background: var(--c-sunken);
