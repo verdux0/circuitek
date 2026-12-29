@@ -9,7 +9,7 @@ import type { Motion } from '../model';
 import type { ContextMenu } from './contextmenu';
 import { ico } from './icons';
 import {
-  DEFAULT_TEMPLATE, EXT, GIF_EXACT_FPS, defaultSettings, estimateGifBytes, fmtBytes, mp4Bitrate, renderFileName, sanitizeSettings,
+  DEFAULT_TEMPLATE, EXT, GIF_EXACT_FPS, defaultSettings, estimateGifBytes, fmtBytes, renderFileName, sanitizeSettings,
   type ExportFormat, type ExportSettings,
 } from '../export/settings';
 import {
@@ -119,7 +119,7 @@ export class ExportUI {
     const doc = this.host.doc();
     if (!doc.layers.length) return 'Importa una imagen, GIF o vídeo primero';
     if (format === 'png' || format === 'jpg') return null;
-    const info = docInfo(doc, this.host.players);
+    const info = docInfo(doc, this.host);
     if (!info.media && !info.generated) return 'Sin nada animado: añade efectos a una capa o importa un GIF / vídeo';
     if (format === 'mp4' && this.vcaps && !this.vcaps.container) return this.vcaps.reason;
     return null;
@@ -152,7 +152,7 @@ export class ExportUI {
   /** Output size the settings will produce (for the name preview and the notes). */
   private outSize(s: ExportSettings): [number, number] {
     const doc = this.host.doc();
-    const info = docInfo(doc, this.host.players);
+    const info = docInfo(doc, this.host);
     if (s.format === 'gif') {
       const p = planGif(doc, info, s);
       return [p.w, p.h];
@@ -223,7 +223,7 @@ export class ExportUI {
 
   openDialog(format: ExportFormat): void {
     this.closeDialog();
-    const info = docInfo(this.host.doc(), this.host.players);
+    const info = docInfo(this.host.doc(), this.host);
     const s = this.startSettings(format, info);
     const el = document.createElement('div');
     el.className = 'sheet-backdrop export-backdrop';
@@ -390,7 +390,7 @@ export class ExportUI {
     } else {
       const p = planVideo(doc, info, s);
       const codec = this.vcaps?.container === 'webm' ? (this.vcaps.alpha ? 'VP9 con alfa (WebM)' : 'VP9 (WebM)') : 'H.264';
-      out.push({ text: `${p.w}×${p.h} · ${p.fps} fps · ${fmtNum(p.end - p.start)} s · ${p.frames} fotogramas · ${codec} ≈ ${fmtNum(mp4Bitrate(p.w, p.h, p.fps, s.mp4.quality) / 1e6)} Mb/s` });
+      out.push({ text: `${p.w}×${p.h} · ${p.fps} fps · ${fmtNum(p.end - p.start)} s · ${p.frames} fotogramas · ${codec} ≈ ${fmtNum(p.bitrate / 1e6)} Mb/s` });
       if (this.vcaps?.note) out.push({ text: this.vcaps.note, warn: !this.vcaps.alpha });
       else if (this.vcaps?.container === 'webm') out.push({ text: this.vcaps.reason, warn: true });
       if (p.frames > WARN_FRAMES) out.push({ text: `${p.frames} fotogramas: tardará (cada fotograma pasa por todo el pipeline).`, warn: true });
@@ -431,7 +431,7 @@ export class ExportUI {
       opts = `
       <label class="ex-field"><span>Resolución</span><select id="ex-mh">${[[0, 'Original'], [2160, '2160p'], [1440, '1440p'], [1080, '1080p'], [720, '720p'], [480, '480p'], [360, '360p']].map(([v, l]) => `<option value="${v}"${v === m.height ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="ex-field"><span>fps</span><select id="ex-mfps">${[12, 15, 24, 25, 30, 50, 60].map((v) => `<option value="${v}"${v === m.fps ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label class="ex-field"><span>Calidad</span><select id="ex-mq">${[['low', 'Baja'], ['medium', 'Media'], ['high', 'Alta']].map(([v, l]) => `<option value="${v}"${v === m.quality ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="ex-field"><span>Calidad</span><select id="ex-mq">${[['original', 'Original'], ['high', 'Alta'], ['medium', 'Media'], ['low', 'Baja']].map(([v, l]) => `<option value="${v}"${v === m.quality ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       ${media ? `<label class="ex-field"><span>Desde (s)</span><input id="ex-start" type="number" min="0" step="0.1" value="${m.start}" /></label>
       <label class="ex-field"><span>Hasta (s, 0 = final)</span><input id="ex-end" type="number" min="0" step="0.1" value="${m.end}" /></label>
       <label class="ex-check"><input id="ex-audio" type="checkbox"${m.audio ? ' checked' : ''} /> Audio <small id="ex-audio-why">comprobando…</small></label>`

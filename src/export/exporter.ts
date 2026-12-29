@@ -51,15 +51,23 @@ export interface DocInfo {
   generated: boolean;
   /** Longest media duration (s), 0 without media. */
   duration: number;
+  /** Highest data rate among the videos (bits per pixel per second), 0 without videos. */
+  videoRate: number;
 }
 
-export function docInfo(doc: DocState, players: Map<string, MediaPlayer>): DocInfo {
+/** Bits per pixel per second of a video file (its audio included: a small part). */
+function fileRate(file: Blob | undefined, p: MediaPlayer): number {
+  return file && p.duration > 0 ? (file.size * 8) / (p.duration * p.w * p.h) : 0;
+}
+
+export function docInfo(doc: DocState, { players, blobFor }: Pick<ExportHost, 'players' | 'blobFor'>): DocInfo {
   const vis = doc.layers.filter((l) => l.visible && l.opacity > 0);
   const media = vis.filter((l) => l.media && players.has(l.src));
   return {
     media: media.length > 0,
     generated: vis.some((l) => !l.media && !!l.fx),
     duration: Math.max(0, ...media.map((l) => players.get(l.src)!.duration || 0)),
+    videoRate: Math.max(0, ...media.filter((l) => l.media!.kind === 'video').map((l) => fileRate(blobFor(l.src), players.get(l.src)!))),
   };
 }
 
@@ -319,7 +327,7 @@ async function samplePixels(frames: GifFrames, transparent: boolean, signal: Abo
 }
 
 export async function exportGif(host: ExportHost, doc: DocState, s: ExportSettings, sink: SaveSink, progress: Progress, signal: AbortSignal): Promise<{ w: number; h: number; frames: number; where: string; fps: number }> {
-  const info = docInfo(doc, host.players);
+  const info = docInfo(doc, host);
   if (!info.media && !info.generated) throw new Error('No hay nada animado: añade una capa con efectos o importa un vídeo / GIF');
   const { w, h } = planGif(doc, info, s);
   const src = new FrameSource(host, doc, w, h);
@@ -425,6 +433,8 @@ export interface VideoPlan {
   start: number;
   end: number;
   frames: number;
+  /** Bits per second. */
+  bitrate: number;
 }
 
 export function planVideo(doc: DocState, info: DocInfo, s: ExportSettings): VideoPlan {
@@ -437,14 +447,15 @@ export function planVideo(doc: DocState, info: DocInfo, s: ExportSettings): Vide
     start = Math.min(s.mp4.start, Math.max(0, D - 1 / fps));
     end = s.mp4.end > start ? Math.min(s.mp4.end, D) : D;
   }
-  return { w, h, fps, start, end, frames: Math.max(1, Math.round((end - start) * fps)) };
+  const bitrate = mp4Bitrate(w, h, fps, s.mp4.quality, info.videoRate);
+  return { w, h, fps, start, end, frames: Math.max(1, Math.round((end - start) * fps)), bitrate };
 }
 
 export async function exportVideo(
   host: ExportHost, doc: DocState, s: ExportSettings, sink: SaveSink & { setWhole?(b: ArrayBuffer): void }, caps: VideoCaps, progress: Progress, signal: AbortSignal,
 ): Promise<{ w: number; h: number; frames: number; where: string; audio: string; container: string }> {
   if (!caps.container) throw new Error(caps.reason);
-  const info = docInfo(doc, host.players);
+  const info = docInfo(doc, host);
   if (!info.media && !info.generated) throw new Error('No hay nada animado: añade una capa con efectos o importa un vídeo / GIF');
   const mb = await import('mediabunny');
   const plan = planVideo(doc, info, s);
@@ -456,7 +467,7 @@ export async function exportVideo(
     target,
   });
   const video = new mb.VideoSampleSource({
-    codec: webm ? 'vp9' : 'avc', bitrate: mp4Bitrate(plan.w, plan.h, plan.fps, s.mp4.quality), keyFrameInterval: 2,
+    codec: webm ? 'vp9' : 'avc', bitrate: plan.bitrate, keyFrameInterval: 2,
     alpha: webm && caps.alpha ? 'keep' : 'discard',
   });
   output.addVideoTrack(video, { frameRate: plan.fps });

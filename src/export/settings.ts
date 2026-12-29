@@ -10,7 +10,8 @@ const FORMATS: ExportFormat[] = ['png', 'jpg', 'gif', 'mp4'];
 export type Dither = 'none' | 'bayer' | 'floyd';
 /** How a GIF made from video closes its loop. */
 export type LoopMode = 'crossfade' | 'pingpong' | 'trim';
-export type Mp4Quality = 'low' | 'medium' | 'high';
+const MP4_QUALITIES = ['original', 'high', 'medium', 'low'] as const;
+export type Mp4Quality = (typeof MP4_QUALITIES)[number];
 type SaveMode = 'download' | 'folder';
 
 export interface ExportSettings {
@@ -57,7 +58,7 @@ export function defaultSettings(): ExportSettings {
     png: { scale: 1 },
     jpg: { quality: 92, scale: 1 },
     gif: { maxWidth: 480, fps: 20, colors: 128, dither: 'bayer', duration: 3, loop: 'crossfade', overlap: 0.25, repeat: 0 },
-    mp4: { height: 0, fps: 30, quality: 'medium', start: 0, end: 0, duration: 4, audio: true },
+    mp4: { height: 0, fps: 30, quality: 'original', start: 0, end: 0, duration: 4, audio: true },
   };
 }
 
@@ -94,7 +95,7 @@ export function sanitizeSettings(input: unknown): ExportSettings {
     mp4: {
       height: [0, 360, 480, 720, 1080, 1440, 2160].includes(mp4.height as number) ? (mp4.height as number) : d.mp4.height,
       fps: [12, 15, 24, 25, 30, 50, 60].includes(mp4.fps as number) ? (mp4.fps as number) : d.mp4.fps,
-      quality: oneOf(mp4.quality, ['low', 'medium', 'high'] as const, d.mp4.quality),
+      quality: oneOf(mp4.quality, MP4_QUALITIES, d.mp4.quality),
       start,
       end,
       duration: numberIn(mp4.duration, 0.5, 120, d.mp4.duration),
@@ -254,11 +255,15 @@ export function estimateGifBytes(w: number, h: number, frames: number, colors: n
   return Math.round(w * h * frames * (bits / 8) * k + frames * 30 + 800);
 }
 
-const MP4_BPP: Record<Mp4Quality, number> = { low: 0.05, medium: 0.1, high: 0.2 };
+const MP4_BPP: Record<Mp4Quality, number> = { low: 0.05, medium: 0.1, high: 0.2, original: 0.4 };
 
-/** H.264 bitrate (bits/s) for a size, rate and quality (bits per pixel per frame). */
-export function mp4Bitrate(w: number, h: number, fps: number, q: Mp4Quality): number {
-  return Math.round(Math.min(80e6, Math.max(250e3, w * h * fps * MP4_BPP[q])));
+/**
+ * H.264 bitrate (bits/s) for a size, rate and quality (bits per pixel per frame). «original» never
+ * goes below the source video's own rate, `sourceRate` (bits per pixel per second, 0 = no video).
+ */
+export function mp4Bitrate(w: number, h: number, fps: number, q: Mp4Quality, sourceRate = 0): number {
+  const perPixel = Math.max(fps * MP4_BPP[q], q === 'original' ? sourceRate : 0);
+  return Math.round(Math.min(80e6, Math.max(250e3, w * h * perPixel)));
 }
 
 /** Even output size (H.264 needs even dimensions) for a document scaled to `height` (0 = original). */
