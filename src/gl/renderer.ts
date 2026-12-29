@@ -126,6 +126,16 @@ export function layerHasFx(l: Layer): boolean {
   return (!!l.fx && (buildGpuPasses(l.fx).length > 0 || encParams(l.fx) !== null)) || styleActive(l.style);
 }
 
+/** `img` upside down (GL orientation), at w×h. */
+function flipped(img: CanvasImageSource, w: number, h: number): OffscreenCanvas {
+  const cv = new OffscreenCanvas(w, h);
+  const g = cv.getContext('2d')!;
+  g.translate(0, h);
+  g.scale(1, -1);
+  g.drawImage(img, 0, 0, w, h);
+  return cv;
+}
+
 export class GLRenderer {
   readonly canvas: HTMLCanvasElement;
   readonly gl: WebGL2RenderingContext;
@@ -255,12 +265,7 @@ export class GLRenderer {
       return hit.tex;
     }
     const gl = this.gl;
-    const img = ref.load();
-    const cv = new OffscreenCanvas(ref.w, ref.h);
-    const g = cv.getContext('2d')!;
-    g.translate(0, ref.h);
-    g.scale(1, -1);
-    g.drawImage(img as CanvasImageSource, 0, 0, ref.w, ref.h);
+    const cv = flipped(ref.load() as CanvasImageSource, ref.w, ref.h);
     const tex = this.newTexture(gl.LINEAR_MIPMAP_LINEAR);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, cv);
@@ -270,9 +275,10 @@ export class GLRenderer {
   }
 
   /**
-   * Video / GIF frame: one texture per source, re-uploaded straight from the element (or
-   * bitmap) when the frame changes. No mipmaps (rebuilding them every frame costs more than
-   * it gives at preview scales) and no 2D canvas in between: the GPU flips it on upload.
+   * Video / GIF frame: one texture per source, re-uploaded when the frame changes. No mipmaps
+   * (rebuilding them every frame costs more than it gives at preview scales). Videos go straight
+   * from the element and are flipped on upload; WebGL ignores that flag for ImageBitmaps (GIF
+   * frames), so those are flipped in a 2D canvas first.
    */
   private dynamicTex(ref: SourceRef): WebGLTexture {
     const gl = this.gl;
@@ -289,9 +295,11 @@ export class GLRenderer {
     s.used = ++this.clock;
     const token = ref.stamp ?? ref.frame;
     if (s.frame !== token) {
+      const img = ref.load();
+      const bitmap = img instanceof ImageBitmap;
       gl.bindTexture(gl.TEXTURE_2D, s.tex);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, ref.load());
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !bitmap);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap ? flipped(img, ref.w, ref.h) : img);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       s.frame = token;
     }
